@@ -131,6 +131,8 @@ interface MsgEx extends Msg {
   cites?: string[];
   omitted?: number;
   omittedDocs?: number;
+  /** 这一轮判成的档位（随 agent_reply 落库）：回放按它分流 —— work 展开过程，chat 只出回答 */
+  mode?: "chat" | "work";
 }
 
 function messages(db: DatabaseSync, inboxDir: string): MsgEx[] {
@@ -138,7 +140,7 @@ function messages(db: DatabaseSync, inboxDir: string): MsgEx[] {
   return events
     .filter((e) => e.kind === "utterance" || e.kind === "agent_reply")
     .map((e) => {
-      const p = (e.payload ?? {}) as { text?: string; tools?: ToolUse[]; trace?: Array<{ k: string; t: string; ms?: number }>; cites?: string[]; omitted?: number; omittedDocs?: number };
+      const p = (e.payload ?? {}) as { text?: string; tools?: ToolUse[]; trace?: Array<{ k: string; t: string; ms?: number }>; cites?: string[]; omitted?: number; omittedDocs?: number; mode?: "chat" | "work" };
       return {
         ts: e.ts,
         role: e.kind === "utterance" ? ("user" as const) : ("agent" as const),
@@ -148,14 +150,15 @@ function messages(db: DatabaseSync, inboxDir: string): MsgEx[] {
         ...(p.cites?.length ? { cites: p.cites } : {}),
         ...(p.omitted ? { omitted: p.omitted } : {}),
         ...(p.omittedDocs ? { omittedDocs: p.omittedDocs } : {}),
+        ...(p.mode ? { mode: p.mode } : {}),
       };
     });
 }
 
+// @seam SEAM-01 不变量 I3 的实现处（全块见 src/transport.ts）。
 /**
  * 把正文里**明写的思考**拆出去（2026-11-05）。
  *
-// @seam SEAM-01 不变量 I3 的实现处（全块见 src/transport.ts）。
  * 有两类「思考混进正文」：
  *  · 模型把推理写成正文（“我先跑一条 curl，结果报错，再换一种…”）——这类靠提示词约束 + 推理通道分离；
  *  · 模型用 <think>…</think> 或 ```think 把推理包起来 —— 这类是**确定的**，这里直接拆走，
@@ -761,10 +764,10 @@ export function createWebServer(deps: WebDeps) {
         json(res, 200, { session: row, messages: shown, tools });
         return;
       }
+      // @seam SEAM-03 面：undo 的 keep = 轮序 × 2，依赖「每轮恰好两条（问 + 答）」的配对。
       // ── 轮次：一问一答 = 一轮（2026-11-05）。能单独撤回、重问、看这一轮的审计 ──
       const turnList = url.pathname.match(/^\/api\/sessions\/([A-Za-z0-9_-]{4,40})\/turns$/);
       if (req.method === "GET" && turnList) {
-      // @seam SEAM-03 面：undo 的 keep = 轮序 × 2，依赖「每轮恰好两条（问 + 答）」的配对。
         const id = String(turnList[1]);
         json(res, 200, { turns: readTurns(deps, id) });
         return;
@@ -1028,6 +1031,7 @@ export function createWebServer(deps: WebDeps) {
             // 塞不动记录页那种 <details> 卡片（气泡只有 580px 宽，还压在照片上）
             ...(src?.tools ? { toolList: src.tools.map((t) => ({ name: t.name, ms: t.ms, result: t.result.slice(0, 600) })) } : {}),
             ...(src?.trace?.length ? { trace: src.trace } : {}),   // 过程要能回看（右栏第四个签）
+            ...(src?.mode ? { mode: src.mode } : {}),              // 档位随轮：回放时工作轮次才展开过程，聊天只出回答
             ...(src?.cites ? { cites: src.cites } : {}),
             ...(src?.omitted ? { omitted: src.omitted } : {}),
             ...(src?.omittedDocs ? { omittedDocs: src.omittedDocs } : {}),
@@ -1249,10 +1253,6 @@ export function createWebServer(deps: WebDeps) {
         try { send({ type: "mode", mode: modePick.mode, why: modePick.why, auto: modePick.auto }); } catch { /* 已断开 */ }
 
         let full = "";
-        // 真正的回答字数（delta 总量 - 被判为过程的量）。为 0 说明这一轮只说了过程、没结论，
-        // 典型场景：工具被授权闸门拦下，她说完"我要去查"就停了（用户看到的就是回答不完整）。
-        let answerChars = 0;
-        let curStep = -1;
         // ── @seam SEAM-02 · 回答主回路：回答完整性 ────────────────── risk:高 ──
         //
         // 症状（用户原话）：「回答不完整」「同一句话出现两遍」「说了一句就没了」。
@@ -1272,6 +1272,10 @@ export function createWebServer(deps: WebDeps) {
         // 改前必跑：node --test test/think-step.test.ts test/web.test.ts
         //           （跨文件改动直接 npm run check）
         //
+        // 真正的回答字数（delta 总量 - 被判为过程的量）。为 0 说明这一轮只说了过程、没结论，
+        // 典型场景：工具被授权闸门拦下，她说完"我要去查"就停了（用户看到的就是回答不完整）。
+        let answerChars = 0;
+        let curStep = -1;
         // 换步时不要无条件丢掉前面的正文（会把完整答案扔掉，用户看到的就是「答一半」）。
         // 记下**最长的一段**，最后哪段长用哪段。
         let bestFull = "";
@@ -1291,11 +1295,11 @@ export function createWebServer(deps: WebDeps) {
         // 这一轮的过程（思考/工具/结果/错误）。必须落盘：右栏的 tracebox 只显示当前这一轮，
         // 新一轮一开始就被清空 —— 用户原话「一轮对话完成后直接把上一轮的对话进程覆盖了」。
         const trace: Array<{ k: "think" | "tool" | "res" | "err"; t: string; ms?: number }> = [];
+        // @seam SEAM-02 相关：下面这个 try 的位置本身是修过的 —— 曾在 try 外，一抛就打死整个面板进程。
         try {
           // getChat 必须在 try 里面：routerFrom 会对空 model 报 E_CONFIG，
           // 而它以前在 try 外面 —— 一抛就穿透到外层 catch，SSE 已经开始，
           // 于是 json(500) 抛 ERR_HTTP_HEADERS_SENT，整个面板进程被打死。
-        // @seam SEAM-02 相关：下面这个 try 的位置本身是修过的 —— 曾在 try 外，一抛就打死整个面板进程。
           const chat = deps.getChat && deps.tools ? deps.getChat() : null;
           if (chat) {
             // 6 步做不完「读文件→改→跑测试→看结果」；super 开着时再宽一点
@@ -1402,11 +1406,11 @@ export function createWebServer(deps: WebDeps) {
             : raw.slice(0, 200);
           send({ type: "error", message: msg });
         }
+        // @seam SEAM-02 不变量 I3（步数用尽的收尾）。
         // 撞上限时：先用手上的结果收尾，别让用户看到半句话。
         if (hitCap) {
           try {
             const digest = trace.slice(-40).map((t) => (t.k === "res" ? "结果：" : t.k === "tool" ? "动作：" : t.k === "err" ? "报错：" : "想：") + String(t.t).slice(0, 200)).join(String.fromCharCode(10));
-        // @seam SEAM-02 不变量 I3（步数用尽的收尾）。
             const wrapPrompt = [
               "你刚才在替用户干活，但步数预算用完了，不能再调工具。",
               "下面是你已经做过/查到的事。用 3–5 句给出**现在的结论**：查到了什么、还差什么、下一步该做什么。",
@@ -1432,15 +1436,15 @@ export function createWebServer(deps: WebDeps) {
             }
           } catch { /* 收尾失败就保持原样，至少不丢已经说出的部分 */ }
         }
+        // @seam SEAM-02 不变量 I1（丢段时保住最长的一段）。
         // 哪段长用哪段：最后一步往往只是「以上」这种碎片，丢掉完整的那段才是问题。
         if (bestFull.length > full.length) full = bestFull;
 
+        // @seam SEAM-01 不变量 I3 的最后一道闸（落库前拆 <think>）。
         // 正文只留结论：<think> 之类明写的推理拆到过程里（面板右栏第四个签）
-        // @seam SEAM-02 不变量 I1（丢段时保住最长的一段）。
         if (full) {
           const sp = splitThink(full);
           if (sp.thinks.length) for (const t of sp.thinks) trace.push({ k: "think", t });
-        // @seam SEAM-01 不变量 I3 的最后一道闸（落库前拆 <think>）。
           if (sp.text) full = sp.text;
         }
         if (full) {
@@ -1448,6 +1452,8 @@ export function createWebServer(deps: WebDeps) {
             v: 1, id: newEventId(), ts: now().toISOString(), kind: "agent_reply", actor: "agent",
             payload: {
               text: full, session: sess.id, tools: used,
+              // 这一轮判成的档位随事件落库：回放按它分流（work 展开过程 / chat 只出回答）
+              mode,
               ...(trace.length ? { trace } : {}),
               ...(recalled.length ? { cites: recalled.map((r) => r.id) } : {}),
               ...(omitted ? { omitted } : {}),

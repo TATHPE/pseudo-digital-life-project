@@ -484,6 +484,14 @@ label.nb-btn{display:inline-flex;align-items:center;cursor:pointer}
 .nb-tr.think{color:var(--dim)}
 .nb-tr.res{color:var(--dim2)}
 .nb-tr.err{color:var(--err)}
+.nb-tr.note{color:var(--dim)}
+/* 工作轮次的过程轨：直播时挂在回答上方（限高滚动、边干边长），回放时是默认折叠的 <details> */
+.nb-proc{max-height:240px;overflow:auto;border-left:1px solid var(--line-dim);padding:2px 0 2px 10px;margin:0 0 10px}
+details.nb-proc{max-height:none;overflow:visible}
+.nb-proc summary{font:9px/1 var(--mono);letter-spacing:.16em;color:var(--dim2);cursor:pointer;user-select:none;margin:2px 0 6px;list-style:none}
+.nb-proc summary::-webkit-details-marker{display:none}
+.nb-proc summary::before{content:'▸ '}
+.nb-proc[open] summary::before{content:'▾ '}
 /* 她写的 markdown 表格（榜单、对照表） */
 .md-table{border-collapse:collapse;margin:10px 0;font:12px/1.6 var(--mono)}
 .md-table th,.md-table td{border:1px solid var(--line-dim);padding:6px 9px;text-align:left;vertical-align:top}

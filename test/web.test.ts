@@ -126,6 +126,42 @@ test("POST /api/say：SSE 流式返回，并把两条事件写进 inbox", async 
   } finally { srv.close(); }
 });
 
+test("档位随轮落库：agent_reply 带 mode，timeline 透传（工作/聊天分流呈现的地基）", async () => {
+  // 不用 start()：它的 now() 冻死在同一个毫秒，两条 agent_reply 的 ts 就相同，
+  // /api/timeline 按 ts+role 回填 trace/mode 会撞到第一条上（find 分不清两轮）。
+  // 这里让时钟每调一次走一秒，两轮的 ts 一定不同。
+  const dir = mkdtempSync(join(tmpdir(), "jj-mode-"));
+  const d = openDb(join(dir, "m.db"));
+  remember(d.db, { layer: "contract", kind: "promise", text: "不要在工作时段主动打扰" });
+  remember(d.db, { layer: "narrative", kind: "episode", text: "你提到 importance 影响衰减速率" });
+  let tick = 0;
+  const t0 = Date.parse("2026-10-28T12:00:00Z");
+  const srv = createWebServer({
+    db: d.db, inboxDir: join(dir, "inbox"), home: dir,
+    getTransport: () => { throw new Error("测试不该真调模型"); },
+    getEmbedder: () => null,
+    getConfig: () => ({ ollama: "http://127.0.0.1:11434", roles: { express: { provider: "deepseek", model: "deepseek-chat", embed: { provider: "ollama", model: "bge-m3" } } } }),
+    now: () => new Date(t0 + tick++ * 1000),
+    reply: async function* () { yield "在。"; },
+  });
+  const base = `http://127.0.0.1:${await listenSafe(srv)}`;
+  try {
+    const H = { "content-type": "application/json", "x-jj": "1" };
+    // 手动钉成 work：这轮的 agent_reply 必须带 mode:"work"（回放据此展开过程）
+    await fetch(`${base}/api/mode`, { method: "POST", headers: H, body: JSON.stringify({ mode: "work" }) });
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
+    // 钉回 chat：下一轮带 mode:"chat"（回放只出回答）
+    await fetch(`${base}/api/mode`, { method: "POST", headers: H, body: JSON.stringify({ mode: "chat" }) });
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "在吗" }) })).text();
+
+    const tl = await (await fetch(`${base}/api/timeline`)).json() as any[];
+    const agents = tl.filter((b: any) => b.type === "msg" && b.role === "agent");
+    assert.equal(agents.length, 2, "两问两答");
+    assert.equal(agents[0].mode, "work", "工作轮次要能认出来");
+    assert.equal(agents[1].mode, "chat", "聊天轮次的判据也在");
+  } finally { srv.close(); }
+});
+
 test("POST /api/say 会当场记住「记住：X」（不等夜里那次批处理）", async () => {
   const { srv, base, dir } = await start();
   try {

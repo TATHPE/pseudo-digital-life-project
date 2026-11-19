@@ -16,6 +16,18 @@ test("会话详情补全 close / rename / interrupt 三个动作", () => {
   assert.ok(NB.includes("j.interrupted"), "打断要按返回的 interrupted 提示，而不是写死");
 });
 
+test("工作/聊天分流呈现：过程只上工作轮次的对话流", () => {
+  // 直播：mode 事件定档，工作轮次把想/用/果长在回答上方，聊天轮次不碰对话流
+  assert.ok(NB.includes("var turnMode"), "本轮档位要接住 mode 事件");
+  assert.ok(NB.includes("function procAppend"), "要有过程轨追加器（想/用/果/错/注）");
+  assert.ok(NB.includes("procAppend('think', '想'"), "思考要进过程轨");
+  assert.ok(NB.includes("procAppend('tool', '用'"), "工具调用要进过程轨");
+  assert.ok(NB.includes("procAppend('res', '果'"), "工具结果要进过程轨");
+  // 回放：工作轮次渲染折叠过程块，聊天轮次没有这一块
+  assert.ok(NB.includes("function procDetails"), "回放要有过程折叠块");
+  assert.ok(NB.includes("b.mode === 'work'"), "分流判据是随轮落库的档位");
+});
+
 test("文档忘掉后给撤销落点（调 /api/docs/:id/restore）", () => {
   assert.ok(NB.includes("function docForgotten"), "要有忘掉后的落点页（照 memForgotten）");
   assert.ok(NB.includes("/restore'"), "恢复要走接口");

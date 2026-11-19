@@ -273,6 +273,9 @@
       // 他的回答经常带表格，一刀切在中间就是「答不完整」。只有特别长的才折（3000 字以上）
       var long = String(b.text || '').length > 3000;
       var id = 'f' + (CUR++);
+      // 档位随轮落库之后的分流：工作轮次把过程（想/用/果）折叠块摆在正文上方，
+      // 聊天轮次不摆 —— 对话流里只有回答本身。
+      var proc = (!mine && b.mode === 'work' && b.trace && b.trace.length) ? procDetails(b.trace) : '';
       html += '<article class="nb-e ' + (mine ? 'me' : 'her') + '">' +
         '<div class="g">' +
         (function(){
@@ -280,7 +283,7 @@
           return av && av.url ? '<img class="nb-gav" src="' + esc(av.url) + '" alt="">' : '';
         })() +
         hhmm(b.ts) + '<span class="w">' + (mine ? '你' : '她') + '</span></div>' +
-        '<div class="b"><div class="nb-say"><div class="' + (long ? 'nb-fold' : '') + '" id="' + id + '">' +
+        '<div class="b"><div class="nb-say">' + proc + '<div class="' + (long ? 'nb-fold' : '') + '" id="' + id + '">' +
         body + '</div></div>' +
         (b.unanswered ? '<div class="nb-note">这一轮没有生成回答（中途断开或点了停止）</div>' : '') +
         (evChips(b).length ? '<div class="nb-ev">' + evChips(b).map(function(t){ return '<span>' + esc(t) + '</span>'; }).join('') + '</div>' : '') +
@@ -457,13 +460,34 @@
     if (!a) return n;
     return a.indexOf(n) === 0 ? a : (n + ' ' + a);
   }
-  function paintTrace(){
-    var box = $('nb-trace');
-    if (!box) return;
-    var steps = groupTrace(TRACE);
-    var c4 = $('nb-c4'); if (c4) c4.textContent = String(steps.length);
-    if (!steps.length) { box.innerHTML = '<div class="nb-empty">这一轮还没有过程。她说一句话、动一次手，这里会长出来。</div>'; return; }
-    box.innerHTML = '<h3>过程 · ' + steps.length + ' 步</h3>' + steps.map(function(st, i){
+
+  // 工作轮次的过程轨：想 / 用 / 果 / 错 / 注 直接长在回答上方，边干边长。
+  // 连续同类接上一行（和 thinkAppend 同一条规矩）—— 逐 token 的思考不会碎成一垛。
+  // 首次有内容才现身：没动手的工作轮次不摆一个空框。
+  function procAppend(kind, label, text, max){
+    var pc = $('nb-proc');
+    if (!pc) return;
+    var t = String(text || '');
+    if (!t) return;
+    if (pc.hidden) pc.hidden = false;
+    var last = pc.lastElementChild;
+    if (last && last.getAttribute('data-k') === kind) {
+      var span = last.querySelector('.t');
+      var joined = span.textContent + t;
+      span.textContent = joined.length > max ? joined.slice(0, max) + '…' : joined;
+    } else {
+      var row = document.createElement('div');
+      row.className = 'nb-tr ' + kind;
+      row.setAttribute('data-k', kind);
+      row.innerHTML = '<span class="w">' + label + '</span><span class="t"></span>';
+      row.querySelector('.t').textContent = t.length > max ? t.slice(0, max) + '…' : t;
+      pc.appendChild(row);
+    }
+    pc.scrollTop = pc.scrollHeight;
+  }
+  // 步骤块的 HTML：右栏「过程」和回放里的过程 <details> 共用一份渲染
+  function stepsHtml(tr){
+    return groupTrace(tr).map(function(st, i){
       var items = st.items.map(function(x){
         var who = x.k === 'tool' ? '用' : x.k === 'res' ? '结果' : x.k === 'err' ? '错' : '·';
         var cls = x.k === 'err' ? 'err' : x.k === 'res' ? 'res' : 'tool';
@@ -473,6 +497,19 @@
       var think = st.think ? '<div class="nb-tr think"><span class="w">想</span>' + esc(String(st.think).slice(0, 900)) + '</div>' : '';
       return '<div class="nb-step"><div class="hd">第 ' + (i + 1) + ' 步</div>' + think + items + '</div>';
     }).join('');
+  }
+  // 回放里的过程块：默认折叠。聊天轮次压根没有这一块（只出回答），全程仍在右栏第四签与轮次审计里。
+  function procDetails(tr){
+    var n = groupTrace(tr).length;
+    return n ? '<details class="nb-proc"><summary>过程 · ' + n + ' 步</summary>' + stepsHtml(tr) + '</details>' : '';
+  }
+  function paintTrace(){
+    var box = $('nb-trace');
+    if (!box) return;
+    var steps = groupTrace(TRACE);
+    var c4 = $('nb-c4'); if (c4) c4.textContent = String(steps.length);
+    if (!steps.length) { box.innerHTML = '<div class="nb-empty">这一轮还没有过程。她说一句话、动一次手，这里会长出来。</div>'; return; }
+    box.innerHTML = '<h3>过程 · ' + steps.length + ' 步</h3>' + stepsHtml(TRACE);
   }
   function showTab(i){
     var panel = $('nb-panel');
@@ -556,7 +593,10 @@
     var her = document.createElement('article');
     her.className = 'nb-e her fresh';
     her.innerHTML = '<div class="g">' + hhmm(new Date().toISOString()) + '<span class="w">她</span></div>' +
-      '<div class="b"><div class="nb-say"><div id="nb-live" role="log" aria-live="polite" aria-atomic="true"></div></div></div>';
+      '<div class="b"><div class="nb-say"><div class="nb-proc" id="nb-proc" hidden></div><div id="nb-live" role="log" aria-live="polite" aria-atomic="true"></div></div></div>';
+    // 这一轮的档位：mode 事件最先到。工作轮次把想/用/果长在回答上方（主流 agent 式），
+    // 聊天轮次严格只出回答 —— 过程仍进 TRACE（右栏第四个签）与轮次审计，只是不上对话流。
+    var turnMode = 'chat';
     var liveBox = her.querySelector('#nb-live');
     if (liveBox) liveBox.className = 'streaming';
     $('nb-log').appendChild(her);
@@ -577,10 +617,12 @@
             var ev;
             try { ev = JSON.parse(line.slice(6)); } catch(e){ return; }
             if (ev.type === 'mode') {
-              // 服务端判定的档位：自动模式下 chip 跟着变
+              // 服务端判定的档位：自动模式下 chip 跟着变；本轮的过程呈现也跟着它分流
+              turnMode = ev.mode || 'chat';
               noteResolvedMode(ev.mode);
             } else if (ev.type === 'done') {
               var lb = $('nb-live'); if (lb) lb.className = '';
+            // @seam SEAM-02 前端半边：reset 清屏与之后的 delta 重发必须成对（全块见 src/web/server.ts）。
             } else if (ev.type === 'reset') {
               var lv = $('nb-live'); if (lv) lv.textContent = '';
             } else if (ev.type === 'delta') {
@@ -589,17 +631,26 @@
             } else if (ev.type === 'think') {
               thinkAppend(TRACE, 'think', ev.text, 2000);
               if (TAB === 4) paintTrace();
+              if (turnMode === 'work') {
+                procAppend('think', '想', ev.text, 2000);
+                // 这一步的草稿已进过程轨，回答区清出来留给结论（末步的 delta 才是回答）
+                var lw = $('nb-live'); if (lw) lw.textContent = '';
+              }
             } else if (ev.type === 'tool') {
               TRACE.push({ k: 'tool', t: toolLine(ev).slice(0, 300) });
               if (TAB === 4) paintTrace();
+              if (turnMode === 'work') procAppend('tool', '用', toolLine(ev), 300);
             } else if (ev.type === 'tool_result') {
               TRACE.push({ k: 'res', t: String(ev.result || '').slice(0, 1200), ms: ev.ms });
               if (TAB === 4) paintTrace();
+              if (turnMode === 'work') procAppend('res', '果', String(ev.result || '').slice(0, 200) + (ev.ms != null ? ' · ' + ev.ms + 'ms' : ''), 400);
             } else if (ev.type === 'error') {
               TRACE.push({ k: 'err', t: String(ev.message || '').slice(0, 300) });
               if (TAB === 4) paintTrace();
+              if (turnMode === 'work') procAppend('err', '错', ev.message, 300);
             } else if (ev.type === 'notice' || ev.type === 'memo') {
               tick(ev.text);
+              if (turnMode === 'work') procAppend('note', '注', ev.text, 300);
             } else if (ev.type === 'error') {
               tick(ev.message);
             }
@@ -618,11 +669,12 @@
         loadState(); loadTabs();
         requestAnimationFrame(function(){ $('nb-page').scrollTop = $('nb-page').scrollHeight; });
       });
+    // @seam SEAM-02 断流半边：这里只能说明「这一轮没接完」；服务端可能已把半截回答落库，
+    // 是否真的没落，以回读 /api/timeline 为准（全块见 src/web/server.ts）。
     }).catch(function(){
       BUSY = false; AC = null;
       var sb2 = $('nb-stop'); if (sb2) sb2.hidden = true;
       var live = $('nb-live'); if (live) live.textContent = '（这一轮没接上，看右上角状态）';
-            // @seam SEAM-02 前端半边：reset 清屏与之后的 delta 重发必须成对（全块见 src/web/server.ts）。
       tick('发送失败');
     });
   }
@@ -669,8 +721,6 @@
       var d = new Date();
       var wd = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
       var p2 = function(n){ return String(n).padStart(2, '0'); };
-    // @seam SEAM-02 断流半边：这里只能说明「这一轮没接完」；服务端可能已把半截回答落库，
-    // 是否真的没落，以回读 /api/timeline 为准（全块见 src/web/server.ts）。
       var date = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
       var h0 = d.getHours();
       var hello = h0 < 6 ? '凌晨好' : h0 < 12 ? '早上好' : h0 < 18 ? '下午好' : '晚上好';
@@ -1004,6 +1054,7 @@
       var head2 = '<div class="nb-kv"><b>开始</b><span>' + esc(String(meta.created_at || '').slice(0, 16).replace('T', ' ')) + '</span>' +
         '<b>状态</b><span>' + esc(meta.status || '—') + '</span>' +
         '<b>条数</b><span>' + Number(meta.msgs || 0) + '</span></div>';
+      // @seam SEAM-03 面：下面的「撤回最后一轮 / 撤回这一轮」走 undo_keep（全块见 src/sessions.ts）。
       var acts = '<div class="nb-actrow" style="margin:6px 0 10px">' +
         '<button class="nb-btn" id="nb-branch">从这里分叉</button>' +
         '<button class="nb-btn" id="nb-undo">撤回最后一轮</button>' +
@@ -1054,7 +1105,6 @@
         fetch('/api/sessions/' + encodeURIComponent(id) + '/interrupt', { method: 'POST', headers: H, body: '{}' })
           .then(function(r){ return r.json(); }).then(function(j){ tick(j.interrupted ? '已打断当前回答' : '当前没有在跑的回答'); });
       };
-      // @seam SEAM-03 面：下面的「撤回最后一轮 / 撤回这一轮」走 undo_keep（全块见 src/sessions.ts）。
       var cl = $('nb-close');
       if (cl) cl.onclick = function(){
         if (!window.confirm('关闭这次会话？（记录还在，只是不再继续）')) return;
