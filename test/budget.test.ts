@@ -32,6 +32,15 @@ test("预算闸：超限时按 onExceed 动作", () => {
   assert.equal(checkBudget(d, 5, "block").allowed, true);
 });
 
+test("配置文件里的每日预算要能读到（以前只写在 FileConfig 里，读的人只能拿到常量 2）", async () => {
+  const { writeFileConfig, resolveConfig } = await import("../src/configfile.ts");
+  const home = mkdtempSync(join(tmpdir(), "jj-bcfg-"));
+  writeFileConfig(home, { budget: { dailyUsd: 7.5 } } as any);
+  // env 覆盖不能把这块吃掉（applyEnv 以前返回 {...base, ollama, roles}，靠展开保命）
+  assert.equal(resolveConfig(home, {}).budget?.dailyUsd, 7.5);
+  assert.equal(resolveConfig(home, { JJ_MODEL_DEFAULT: "qwen2.5:7b" }).budget?.dailyUsd, 7.5);
+});
+
 test("今日花费按本机日界算，不按 UTC（2026-11-14）", () => {
   const d = db();
   // 用本地时间构造，避免测试本身依赖机器时区

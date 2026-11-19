@@ -14,7 +14,7 @@ import { lastPreflight } from "../../preflight.ts";
 import { modelKeyOf } from "../../config.ts";
 import { gate as coolGate } from "../../cooldown.ts";
 import { indexState } from "../../embedindex.ts";
-import { spentToday } from "../../budget.ts";
+import { spentToday, dayRange } from "../../budget.ts";
 import { releaseInfo, checkLocalUpdate, workspaceRoot } from "../../release.ts";
 
 /**
@@ -219,10 +219,14 @@ export async function handleStatus(ctx: StatusCtx): Promise<boolean> {
   }
 
   if (req.method === "GET" && url.pathname === "/api/usage") {
+    // 口径必须和 spentToday 一致：ts 存的是 UTC ISO，拿它跟 date('now','localtime')
+    // （本地日期字符串）比大小，在东八区会把昨天 16:00 之后那 8 小时的调用算进今天。
+    // 钱走 dayRange，次数也走 dayRange。
+    const { start, end } = dayRange();
     const spent = spentToday(deps.db);
     const row = deps.db.prepare(
-      `SELECT count(*) n, sum(in_tokens) i, sum(out_tokens) o FROM usage WHERE ts >= date('now','localtime')`,
-    ).get() as { n?: number; i?: number; o?: number };
+      `SELECT count(*) n, sum(in_tokens) i, sum(out_tokens) o FROM usage WHERE ts >= ? AND ts < ?`,
+    ).get(start, end) as { n?: number; i?: number; o?: number };
     json(res, 200, {
       todayUsd: +spent.toFixed(6),
       calls: Number(row.n ?? 0),

@@ -285,7 +285,12 @@ export function resolveConfig(home: string, env: Record<string, string | undefin
   if (night) roles["night"] = { ...roles["night"]!, model: night };
   if (lo.embed) roles["embed"] = { ...roles["embed"]!, model: lo.embed };
 
-  const out: AppConfig = { ollama: f.ollama ?? "http://127.0.0.1:11434", roles, ...(f.mode === "work" ? { mode: "work" as const } : { mode: "chat" as const }) };
+  const out: AppConfig = {
+    ollama: f.ollama ?? "http://127.0.0.1:11434", roles,
+    ...(f.mode === "work" ? { mode: "work" as const } : { mode: "chat" as const }),
+    // 预算：以前这一块只写在 FileConfig 里、resolveConfig 不往外带，读的人只能拿到常量 2
+    ...(f.budget ? { budget: { ...f.budget } } : {}),
+  };
   // 最后并 env —— 它永远赢
   return applyEnv(out, env);
 }

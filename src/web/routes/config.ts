@@ -563,10 +563,12 @@ export async function handleConfig(ctx: ConfigCtx): Promise<boolean> {
                   sum(CASE WHEN julianday(created_at) > julianday('now','-7 days') THEN 1 ELSE 0 END) AS added7d
              FROM memories WHERE status='active'`,
         ).get() as { total?: number; added7d?: number } | undefined;
+        const { spentToday, dayRange } = await import("../../budget.ts");
+        // 和 spentToday 同一口径（见 status.ts /api/usage）：本地日界 → UTC 区间
+        const dr = dayRange();
         const usageRow = deps.db.prepare(
-          `SELECT count(*) n, sum(in_tokens) i, sum(out_tokens) o FROM usage WHERE ts >= date('now','localtime')`,
-        ).get() as { n?: number; i?: number; o?: number } | undefined;
-        const { spentToday } = await import("../../budget.ts");
+          `SELECT count(*) n, sum(in_tokens) i, sum(out_tokens) o FROM usage WHERE ts >= ? AND ts < ?`,
+        ).get(dr.start, dr.end) as { n?: number; i?: number; o?: number } | undefined;
         const mem = process.memoryUsage();
 
         json(res, 200, buildOverview({

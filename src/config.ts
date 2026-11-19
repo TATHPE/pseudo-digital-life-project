@@ -9,6 +9,12 @@ export interface AppConfig {
   ollama: string;
   /** chat = 靠记忆召回（默认）；work = 带最近几轮历史 + 更宽的预算 */
   mode?: "chat" | "work";
+  /**
+   * 每日预算（2026-11-19）：配置文件里 `budget.dailyUsd` 一直存在、却**没人读** ——
+   * 面板上的「$2/天」是 status.ts 的常量兜底，改配置不生效。放在这里，
+   * 由 resolveConfig 合并、serve 传进 WebDeps，读数与闸门才有同一个数。
+   */
+  budget?: { dailyUsd?: number };
 }
 
 /** 纯默认（不读任何环境变量）：本地模型名一律为空，缺就是缺（C-5） */

@@ -118,6 +118,34 @@ test("流式调用会把真实 usage 抛出来（记帐用，不估）", async (
   );
 });
 
+test("缓存命中的 token 要单独抛出来：不然金额按未命中价算，会虚高", async () => {
+  // deepseek 把命中数放在 prompt_cache_hit_tokens（OpenAI 在 prompt_tokens_details.cached_tokens）
+  const sse = [
+    'data: {"choices":[{"delta":{"content":"好"},"index":0}]}',
+    "",
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5000,"completion_tokens":40,"prompt_cache_hit_tokens":4096}}',
+    "",
+    "data: [DONE]",
+    "",
+  ].join("\n");
+  const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(sse)); c.close(); } });
+  const seen: any[] = [];
+  const t = createChatTransport(
+    createRouter({ express: { kind: "cloud", provider: "deepseek", model: "deepseek-flash" } } as any),
+    { fetchImpl: (async () => ({ ok: true, status: 200, body } as any)) as any, onUsage: (u) => seen.push(u) },
+  );
+  for await (const _ of t.chat("express", [{ role: "user", content: "hi" }], { containsMemory: false })) { /* drain */ }
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].inTokens, 5000);
+  assert.equal(seen[0].cachedTokens, 4096, "命中数必须带出来，记账才能按缓存价算");
+
+  // 顺带钉住计价口径：命中部分按 cached 价，未命中 + 输出按原价
+  const { estimateCost } = await import("../src/budget.ts");
+  const withCache = estimateCost("deepseek", "deepseek-flash", { inTokens: 5000, cachedTokens: 4096, outTokens: 40 });
+  const noCache = estimateCost("deepseek", "deepseek-flash", { inTokens: 5000, outTokens: 40 });
+  assert.ok(withCache < noCache, "带缓存命中必须比全价便宜");
+});
+
 test("流里没有 usage 时不编造：onUsage 一次都不调", async () => {
   const sse = 'data: {"choices":[{"delta":{"content":"x"},"finish_reason":"stop"}]}' + "\n\ndata: [DONE]\n\n";
   const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(sse)); c.close(); } });

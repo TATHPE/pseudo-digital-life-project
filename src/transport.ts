@@ -79,7 +79,7 @@ export function endpointOf(c: RoleConfig): string {
 
 export interface TransportOpts {
   /** 流结束时把真实 token 用量抛出来（记账用；不猜、不估） */
-  onUsage?: (u: { role: string; provider: string; model: string; inTokens: number; outTokens: number }) => void;
+  onUsage?: (u: { role: string; provider: string; model: string; inTokens: number; outTokens: number; cachedTokens?: number }) => void;
   fetchImpl?: typeof fetch;
   apiKeys?: Partial<Record<string, string>>;
   clock?: () => number;
@@ -354,7 +354,7 @@ export function createChatTransport(router: Router, opts: TransportOpts = {}) {
     let buf = "";
     const acc = new Map<number, { id: string; name: string; args: string }>();
     let finish = "";
-    let inTok = 0, outTok = 0;
+    let inTok = 0, outTok = 0, cachedTok = 0;
     try {
       for (;;) {
         const { done, value } = await reader.read();
@@ -408,7 +408,15 @@ export function createChatTransport(router: Router, opts: TransportOpts = {}) {
               acc.set(i, cur);
             }
             if (ch.finish_reason) finish = ch.finish_reason;
-            if (j.usage) { inTok = Number(j.usage.prompt_tokens ?? inTok); outTok = Number(j.usage.completion_tokens ?? outTok); }
+            if (j.usage) {
+              inTok = Number(j.usage.prompt_tokens ?? inTok);
+              outTok = Number(j.usage.completion_tokens ?? outTok);
+              // 缓存命中必须单记（13 §6）：DeepSeek 放在 prompt_cache_hit_tokens，
+              // OpenAI 放在 prompt_tokens_details.cached_tokens。不读这一项 → 命中的
+              // 输入按未命中价记账，金额会虚高（deepseek 缓存价是 1/4，实测差 ~30%）。
+              const ck = j.usage.prompt_cache_hit_tokens ?? j.usage.prompt_tokens_details?.cached_tokens;
+              if (ck != null) cachedTok = Number(ck);
+            }
           }
         }
       }
@@ -423,7 +431,7 @@ export function createChatTransport(router: Router, opts: TransportOpts = {}) {
       yield { type: "tool_calls", calls: [...acc.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v) };
     }
     if (inTok || outTok) {
-      try { opts.onUsage?.({ role, provider: c.provider, model: c.model, inTokens: inTok, outTokens: outTok }); } catch { /* 记账失败不影响回答 */ }
+      try { opts.onUsage?.({ role, provider: c.provider, model: c.model, inTokens: inTok, outTokens: outTok, cachedTokens: cachedTok }); } catch { /* 记账失败不影响回答 */ }
     }
     yield { type: "done", finish: finish || (acc.size ? "tool_calls" : "stop") };
   }

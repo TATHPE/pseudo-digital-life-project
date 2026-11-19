@@ -348,8 +348,8 @@ async function main(): Promise<void> {
             } catch { /* meta 表可能在老库上不存在 */ }
             record(d.db, {
               ts: new Date().toISOString(), role: u.role, provider: u.provider, model: u.model,
-              inTokens: u.inTokens, cachedTokens: 0, outTokens: u.outTokens,
-              usd: +estimateCost(u.provider, u.model, { inTokens: u.inTokens, outTokens: u.outTokens }).toFixed(6),
+              inTokens: u.inTokens, cachedTokens: u.cachedTokens ?? 0, outTokens: u.outTokens,
+              usd: +estimateCost(u.provider, u.model, { inTokens: u.inTokens, cachedTokens: u.cachedTokens, outTokens: u.outTokens }).toFixed(6),
             });
           } catch { /* 记账失败不影响回答 */ }
         } });
@@ -435,6 +435,9 @@ async function main(): Promise<void> {
         tools: registry, getChat: () => chatWithFallback, pendingOutage: boot1.outage,
         // 云端有没有钥匙：没有就整轮按「本地、无工具」处理（不先撞一次 401）
         cloudReady,
+        // 每日预算：读配置（budget.dailyUsd），面板与 /api/usage 用的是同一个数。
+        // 以前这里没传 → 面板永远显示兜底常量 2，用户改了配置也看不出来。
+        budgetUsd: (() => { try { return resolveConfig(HOME).budget?.dailyUsd ?? 2; } catch { return 2; } })(),
         // running = 我这次启动实际加载的那份配置的指纹；磁盘后来改了就对不上
         mcpInfo,
         // 重连（面板按钮 / API 调用）。registry 同步换掉 MCP 那半。
@@ -544,8 +547,8 @@ async function main(): Promise<void> {
           const bt = createChatTransport(routerFrom(getConfig().roles as any), { apiKeys: keys, onUsage: (u) => {
             try {
               record(d.db, { ts: new Date().toISOString(), role: u.role, provider: u.provider, model: u.model,
-                inTokens: u.inTokens, cachedTokens: 0, outTokens: u.outTokens,
-                usd: +estimateCost(u.provider, u.model, { inTokens: u.inTokens, outTokens: u.outTokens }).toFixed(6) });
+                inTokens: u.inTokens, cachedTokens: u.cachedTokens ?? 0, outTokens: u.outTokens,
+                usd: +estimateCost(u.provider, u.model, { inTokens: u.inTokens, cachedTokens: u.cachedTokens, outTokens: u.outTokens }).toFixed(6) });
             } catch { /* ignore */ }
           } });
           for await (const ev of bt.chat("express", [{ role: "user", content: prompt }], { containsMemory: false, purpose: "beat-draft", maxTokens: 120 })) {
