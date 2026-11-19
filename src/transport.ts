@@ -302,6 +302,25 @@ export function createStreamTransport(
 }
 
 // ── 带工具调用的流式对话（agent 循环用）────────────────────────
+// ── @seam SEAM-01 · 回答主回路：思考与正文分离 ────────────────── risk:高 ──
+//
+// 症状（用户原话）：「思考窜进会话」「回答像操作流水账」。
+// 从搬到右栏到三路定形共六次提交（11-01 → 11-05）：a672bf1 → 717ed7b → 93062d8
+//   → 9dbb63a → f3fcbe4 → b905183。三路 = ①提示词 brief.ts P20（过程别写正文）
+//   ②本文件把推理字段分流进 think ③出口 splitThink（web/server.ts）+ 落库前再拆。
+//
+// 不变量（动这里之前逐条确认还在；缺任何一条 = 本接缝回归）：
+//   I1 delta 只承载回答正文；推理只走 think。ollama 的推理在 d.thinking，
+//      OpenAI 系在 delta.reasoning_content ?? delta.reasoning —— 两路缺一路，
+//      对应 provider 的思考就会整段漏进正文；接新 provider 先补这两路。
+//   I2 带 tool_calls 的那一步说的话 = 过程，不进正文。判据在 agent.ts，是结构性的，
+//      不看措辞 —— 早期靠「文本末尾匹配」撤回，模型多一个空格就撤不掉、留半句。
+//   I3 落库的 agent_reply.text 必须已过 splitThink；正文里再出现 <think> 即回归。
+//
+// 改前必跑：node --test test/think-split.test.ts test/think-step.test.ts
+//           test/think-merge.test.ts test/agent-tool-order.test.ts
+// 谁在读：改码前的 AI 与人（先读不变量）；她自己 —— 自查「思考为什么漏出去」时，
+//         这块就是源码里对她薄弱点的自述。
 export type ChatEvent =
   | { type: "delta"; text: string }
   /** 模型的推理通道（不是回答）：界面上归到「过程」，绝不混进正文 */

@@ -117,6 +117,7 @@ export async function* runAgent(deps: AgentDeps, system: string, user: string): 
       yield { type: "error", message: String((e as Error).message ?? e).slice(0, 300) };
       return;
     }
+    // @seam SEAM-02 判定点：不带 tool_calls 的最后一步才算回答（全块见 src/web/server.ts）。
     if (!calls.length) {
       // C-1：动过东西却没验，就不许收尾 —— 补一次；补过还不验，就**如实说没验**
       // C-2 后半段：列完计划就停 = 没干活。推它一把（只推一次）
@@ -142,6 +143,7 @@ export async function* runAgent(deps: AgentDeps, system: string, user: string): 
       return;
     }
 
+    // @seam SEAM-01 不变量 I2 的实现处（全块见 src/transport.ts）。
     // 「边想边说」分离（2026-11-03）。
     //
     // 模型在同一条消息里既说话又调工具时，那段话是**过程**（"我先看一眼…""错误读懂了…"），

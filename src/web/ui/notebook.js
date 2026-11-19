@@ -622,6 +622,7 @@
       BUSY = false; AC = null;
       var sb2 = $('nb-stop'); if (sb2) sb2.hidden = true;
       var live = $('nb-live'); if (live) live.textContent = '（这一轮没接上，看右上角状态）';
+            // @seam SEAM-02 前端半边：reset 清屏与之后的 delta 重发必须成对（全块见 src/web/server.ts）。
       tick('发送失败');
     });
   }
@@ -668,6 +669,8 @@
       var d = new Date();
       var wd = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
       var p2 = function(n){ return String(n).padStart(2, '0'); };
+    // @seam SEAM-02 断流半边：这里只能说明「这一轮没接完」；服务端可能已把半截回答落库，
+    // 是否真的没落，以回读 /api/timeline 为准（全块见 src/web/server.ts）。
       var date = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
       var h0 = d.getHours();
       var hello = h0 < 6 ? '凌晨好' : h0 < 12 ? '早上好' : h0 < 18 ? '下午好' : '晚上好';
@@ -1051,6 +1054,7 @@
         fetch('/api/sessions/' + encodeURIComponent(id) + '/interrupt', { method: 'POST', headers: H, body: '{}' })
           .then(function(r){ return r.json(); }).then(function(j){ tick(j.interrupted ? '已打断当前回答' : '当前没有在跑的回答'); });
       };
+      // @seam SEAM-03 面：下面的「撤回最后一轮 / 撤回这一轮」走 undo_keep（全块见 src/sessions.ts）。
       var cl = $('nb-close');
       if (cl) cl.onclick = function(){
         if (!window.confirm('关闭这次会话？（记录还在，只是不再继续）')) return;

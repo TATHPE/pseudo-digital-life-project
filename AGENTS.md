@@ -132,3 +132,28 @@ web/server.ts     HTTP + SSE（/api/say 流式；/health 的 degraded 是全部�
 web/state.ts      一句话状态（醒着 / 距上次 / 离线多久）
 web/timeline.ts   时间轴分组（按天 + 沉默间隔插缝）
 ```
+
+---
+
+## 4. 接缝标注（@seam）
+
+> 为什么有这层：回答主回路（说话 → 流式 → 落库 → 撤回）是全仓复发率最高的地方。
+> 800+ 测试盯的是**零件**（纯函数 / 夹具 / 单点断言）；接缝断裂只有真实使用才暴露 ——
+> 这就是「测试全绿、一用就塌」的成因。已知薄弱接缝连同**复发史与不变量**直接钉在源码里，
+> 三类读者共用一份。
+
+- **改码前的 AI（或人）**：动对话链路（`transport / agent / brief 的 P20 / web/server /
+  web/ui/notebook.js / sessions`）之前，先搜 `@seam`（`grep -rn "@seam" src/`）；
+  命中所在文件的改动，先跑该块「改前必跑」列的测试再动手。
+- **项目自身（她）**：`@seam` 块是身体里已知薄弱点的自述。自查「为什么话说一半 /
+  思考漏出去 / 撤回失灵」，先在源码里搜自己，再下判断。
+- **维护史纪律**：修复落在接缝上，就在对应块**追加一行**（日期 + commit + 一句病因）；
+  不删块、不删旧行。90 天无复发才允许降 risk。
+
+**索引**（新增接缝必须登记；ID 只增不改。测试都在 `test/` 下）：
+
+| ID | 一句话 | 正块位置 | 相关测试 |
+|---|---|---|---|
+| SEAM-01 | 思考窜进正文：推理通道与正文的分离（三路） | `src/transport.ts`（ChatEvent 契约） | think-split · think-step · think-merge · agent-tool-order |
+| SEAM-02 | 回答不完整：半句 / 重复 / 无结论 / 截断 | `src/web/server.ts`（/api/say 主循环） | think-step · web · transport |
+| SEAM-03 | 轮次撤回与重答：undo / retry / 会话重载 | `src/sessions.ts`（undoSession） | sessions · web |

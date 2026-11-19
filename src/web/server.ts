@@ -155,6 +155,7 @@ function messages(db: DatabaseSync, inboxDir: string): MsgEx[] {
 /**
  * 把正文里**明写的思考**拆出去（2026-11-05）。
  *
+// @seam SEAM-01 不变量 I3 的实现处（全块见 src/transport.ts）。
  * 有两类「思考混进正文」：
  *  · 模型把推理写成正文（“我先跑一条 curl，结果报错，再换一种…”）——这类靠提示词约束 + 推理通道分离；
  *  · 模型用 <think>…</think> 或 ```think 把推理包起来 —— 这类是**确定的**，这里直接拆走，
@@ -763,6 +764,7 @@ export function createWebServer(deps: WebDeps) {
       // ── 轮次：一问一答 = 一轮（2026-11-05）。能单独撤回、重问、看这一轮的审计 ──
       const turnList = url.pathname.match(/^\/api\/sessions\/([A-Za-z0-9_-]{4,40})\/turns$/);
       if (req.method === "GET" && turnList) {
+      // @seam SEAM-03 面：undo 的 keep = 轮序 × 2，依赖「每轮恰好两条（问 + 答）」的配对。
         const id = String(turnList[1]);
         json(res, 200, { turns: readTurns(deps, id) });
         return;
@@ -1251,6 +1253,25 @@ export function createWebServer(deps: WebDeps) {
         // 典型场景：工具被授权闸门拦下，她说完"我要去查"就停了（用户看到的就是回答不完整）。
         let answerChars = 0;
         let curStep = -1;
+        // ── @seam SEAM-02 · 回答主回路：回答完整性 ────────────────── risk:高 ──
+        //
+        // 症状（用户原话）：「回答不完整」「同一句话出现两遍」「说了一句就没了」。
+        // 病根全在这条主循环的接缝上，不在某个函数里 —— 测试盯零件盯不住这里：
+        //   · 半句：早期靠文本末尾匹配撤回过程段，多一个空格就撤不掉（已改结构判据）
+        //   · 重复：换步时旧正文没丢，「先给一段再推翻重说」两段拼在一起
+        //   · 无结论：工具被拦 / 只说不做 / 步数用尽之后静默结束
+        //   · 截断：到长度上限（finish=length）不说破，看着也像没说完
+        //
+        // 不变量（动这里之前逐条确认还在；缺任何一条 = 本接缝回归）：
+        //   I1 换步必须 reset 面板并重发 bestFull —— 丢旧段，但保住最长的那段。
+        //   I2 done 时 answerChars<=0 或正文停在 lastToolAt：必须发 notice 说破原因，
+        //      不许静默结束（用户看到的就是「说了一句就没了」）。
+        //   I3 finish=length 要提示「说继续」；步数用尽（hitCap）要用 trace 生成收尾总结 ——
+        //      两种「到头」都不许让用户看半句话。
+        //
+        // 改前必跑：node --test test/think-step.test.ts test/web.test.ts
+        //           （跨文件改动直接 npm run check）
+        //
         // 换步时不要无条件丢掉前面的正文（会把完整答案扔掉，用户看到的就是「答一半」）。
         // 记下**最长的一段**，最后哪段长用哪段。
         let bestFull = "";
@@ -1274,6 +1295,7 @@ export function createWebServer(deps: WebDeps) {
           // getChat 必须在 try 里面：routerFrom 会对空 model 报 E_CONFIG，
           // 而它以前在 try 外面 —— 一抛就穿透到外层 catch，SSE 已经开始，
           // 于是 json(500) 抛 ERR_HTTP_HEADERS_SENT，整个面板进程被打死。
+        // @seam SEAM-02 相关：下面这个 try 的位置本身是修过的 —— 曾在 try 外，一抛就打死整个面板进程。
           const chat = deps.getChat && deps.tools ? deps.getChat() : null;
           if (chat) {
             // 6 步做不完「读文件→改→跑测试→看结果」；super 开着时再宽一点
@@ -1384,6 +1406,7 @@ export function createWebServer(deps: WebDeps) {
         if (hitCap) {
           try {
             const digest = trace.slice(-40).map((t) => (t.k === "res" ? "结果：" : t.k === "tool" ? "动作：" : t.k === "err" ? "报错：" : "想：") + String(t.t).slice(0, 200)).join(String.fromCharCode(10));
+        // @seam SEAM-02 不变量 I3（步数用尽的收尾）。
             const wrapPrompt = [
               "你刚才在替用户干活，但步数预算用完了，不能再调工具。",
               "下面是你已经做过/查到的事。用 3–5 句给出**现在的结论**：查到了什么、还差什么、下一步该做什么。",
@@ -1413,9 +1436,11 @@ export function createWebServer(deps: WebDeps) {
         if (bestFull.length > full.length) full = bestFull;
 
         // 正文只留结论：<think> 之类明写的推理拆到过程里（面板右栏第四个签）
+        // @seam SEAM-02 不变量 I1（丢段时保住最长的一段）。
         if (full) {
           const sp = splitThink(full);
           if (sp.thinks.length) for (const t of sp.thinks) trace.push({ k: "think", t });
+        // @seam SEAM-01 不变量 I3 的最后一道闸（落库前拆 <think>）。
           if (sp.text) full = sp.text;
         }
         if (full) {

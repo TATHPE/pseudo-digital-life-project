@@ -131,6 +131,23 @@ export function branchSession(db: DatabaseSync, id: string, now: Date): SessionR
   return rowOf(db.prepare("SELECT * FROM sessions WHERE id=?").get(nid) as Record<string, unknown>);
 }
 
+// ── @seam SEAM-03 · 轮次撤回与重答 ────────────────────────── risk:中 ──
+//
+// 症状（用户原话）：「思考窜进会话，撤回重新加载」「撤回重给看起来像重复」。
+// 机制：撤回只是**视图口径** —— 记 undo_keep「保留前 N 条」，详情接口从 N 之后截断；
+//   inbox 追加写、不改任何历史字节。这是「审计可追溯」的前提，不许改成真删。
+//
+// 相关面：web/server.ts 的 /turns/:id/(undo|retry|audit|steer)（keep = 轮序 × 2，
+//   依赖「每轮恰好两条：问 + 答」的配对）；notebook.js 的「撤回最后一轮 / 撤回这一轮」按钮。
+// 复发史：623e43a（轮次机制）→ aa3e6a8（分叉 / 撤回补齐）→ f3fcbe4（撤回重给像重复）。
+//
+// 不变量（动这里之前逐条确认还在）：
+//   I1 undo_keep 只影响读路径；inbox / 会话历史一个字节都不动。
+//   I2 「每轮两条」的假设若被打破（出错轮只有问没有答），keep = 轮序 × 2 会撤错位 ——
+//      改轮次配对逻辑（readTurns）时必须回头核对这里的倍数关系。
+//
+// 改前必跑：node --test test/sessions.test.ts test/web.test.ts
+// 谁在读：改码前的 AI 与人；她自己 —— 用户说「撤回没生效 / 撤多了」时先看这里。
 /** 撤回最后一轮：记下「保留前 N 条」，详情接口从 N 之后截断（inbox 追加写、不改历史） */
 export function undoSession(db: DatabaseSync, id: string, keep: number): boolean {
   ensureSessions(db);

@@ -313,6 +313,7 @@ export function buildBrief(input: BriefInput): BriefOutput {
     : "";
   slots.push({ id: "P19", label: "我不知道的", tokens: estimateTokens(p19), stable: false });
 
+  // @seam SEAM-01 三路里的第一路（提示词侧；全块见 src/transport.ts）。
   // P20 怎么说话（2026-11-05）：正文只放结论。
   // 之前她常把过程写进正文（“先跑一条 curl…报错了…再换一种…”），用户看到的就是流水账，
   // 结论反而沉在最后。过程本来就有地方去（右栏「过程」/ 消息里的工具条），不必占正文。
