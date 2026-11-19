@@ -538,6 +538,21 @@ function cosine(a: Float32Array, b: Float32Array): number {
   return d; // 两边都已 L2 归一化
 }
 
+// ── @seam SEAM-05 · 夜间整理：游标、原话与留痕 ────────── risk:中 ──
+//
+// 症状：同一段对话被抽两遍（游标没前进）；抽出的「原话」其实是模型转述（伪造）；
+// 整夜跑没跑无人知道（曾实抓：events 里 night/extract/decay_run 全 0，
+// 用户原话「本地 LLM 在我这里完全未知，我根本就不知道它在干什么」）。
+//
+// 不变量（动 runNightly / pickQuote / verbatimGate 前逐条确认还在）：
+//   I1 游标 nightly_cursor_ts 只在成功消化后前进 —— 断电 / 重跑不重复消化。
+//   I2 quote 必须逐字来自当晚转写（挑不出就丢，宁缺毋滥）—— 模型自己交的
+//      「原话」不是原话，是再写一遍。
+//   I3 每夜留痕：成功失败都写 events(night)；留痕失败不许拖垮整备。
+//   I4 降级不半途而废：缺模型时 skipExtract 仍要跑衰减 —— energy 的唯一恢复点
+//      在 night 末尾，早退 = 每聊 50 句掉一整格、永远回不来。
+//
+// 改前必跑：node --test test/nightly.test.ts test/nightly-extract.test.ts test/nightly-gate.test.ts test/nightdue.test.ts
 export async function runNightly(deps: NightlyDeps): Promise<NightlyReport> {
   const t0 = Date.now();
   const now = deps.now ?? new Date();

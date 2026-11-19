@@ -44,6 +44,7 @@ export function dueInfo(db: DatabaseSync, now = new Date(), opts: { hours?: numb
     const r = db.prepare("SELECT max(ts) t FROM events WHERE kind='night'").get() as { t?: string } | undefined;
     lastAt = r?.t ?? null;
   } catch { /* 表还没建 */ }
+  // @seam SEAM-05 面：due 判定与游标同源（nightly_cursor_ts）—— 改游标语义时这里一起看（全块见 src/nightly.ts runNightly 上方）。
   const cursor = readMeta(db, "nightly_cursor_ts");
   const since = lastAt ?? cursor;
 

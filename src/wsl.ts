@@ -89,6 +89,21 @@ export function status(home: string): {
   };
 }
 
+// ── @seam SEAM-08 · WSL 领地：argv 直传、硬禁区与快照兜底 ────────── risk:中 ──
+//
+// 这是她在自己机器上的 root 手（docs/design/00 爆炸半径 1）。塌法都致命：
+// 杀不死的 Linux 进程、把自己删没的 rm、被覆盖掉的唯一快照。
+// 病史：2026-11-14 —— 自主档原先不挡 Linux 侧 rm -rf / 等，比 supergrant 兜底还松。
+//
+// 不变量（动 renderExec / wslHardDeny / 快照逻辑前逐条确认还在）：
+//   I1 argv 直传不拼 shell 字符串；renderExec 是唯一渲染路径（≤32 段、无控制字符）。
+//   I2 超时靠 Linux 侧 timeout 自尽（杀 wsl.exe 客户端杀不死 Linux 里的进程）；
+//      exit 124 = 超时。
+//   I3 硬禁区挡「把自己弄死」：系统根 / Windows 盘根 / 审计快照 / 她的家；
+//      内联 -c 只展开一层。防 mistakes 不防恶意 —— 真正的底是快照（保留 3 份）+ 审计。
+//   I4 自主开关只能人开（config 写入没有模型 verb）。
+//
+// 改前必跑：node --test test/wsl.test.ts
 /**
  * 把模型给的 argv 渲染成确切命令（纯函数，测试不依赖真 WSL）。
  * 校验形状 → 包 Linux 侧 timeout → 直传。审计记的就是这份。
@@ -157,6 +172,7 @@ function denyTokens(a: readonly string[]): string | null {
   return null;
 }
 
+// @seam SEAM-08 面：硬禁区的唯一闸 —— renderExec 的产物经 innerArgv 回取后必须过这里（全块见本文件 renderExec 上方）。
 /**
  * 硬禁区（纯函数）：命中返回一句人话，否则 null。
  * 只挡「把自己弄死 / 把宿主弄没」那几类；不是沙箱，兜底靠快照 + 审计。

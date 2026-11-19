@@ -19,6 +19,24 @@
       });
   }
   function jpost(url, body){ return jsend('POST', url, body); }
+  // ── @seam SEAM-06 · UI 接线：控件到接口的三件套 ────────── risk:高 ──
+  //
+  // 症状（用户原话）：「界面交互无效」——按钮点了没反应，也不说为什么。病根三型：
+  //   · 绑定断：模板里有 id，脚本里没有 onclick（或反过来）。
+  //   · 接口断：路由没实现 / 响应形状变了，.then 里炸掉，catch 静默吞。
+  //   · 守卫断：写操作没带 x-jj（writeGuarded 403），或「请求回来就算成功」
+  //     （2026-11-14 实抓：404 也弹「已停用」—— 上面 jsend 就是那次修出来的）。
+  //
+  // 不变量（新增或改动任何控件接线时逐条确认）：
+  //   I1 三件套缺一不可：模板 id（notebook.ts）+ 脚本绑定（本文件）+ 服务端路由
+  //      （server.ts / routes/*）。ui-wiring.test.ts 用源码断言盯三件套 ——
+  //      但源码断言过 ≠ 真机过，接没接上要手验。
+  //   I2 写操作的失败判定：非 2xx 或 body.ok===false 都是失败。jsend 已封装；
+  //      裸 fetch 写必须手动带 H（x-jj）并判 r.ok。
+  //   I3 失败必须可见：catch 里至少 tick() 一句人话，不许静默吞。
+  //   I4 新增接线必须同步补 test/ui-wiring.test.ts 的断言。
+  //
+  // 改前必跑：node --test test/ui-wiring.test.ts test/web.test.ts
   var TL = [], BOARD = false, CUR = 0, TAB = -1, BUSY = false, AV = {}, AC = null, MEM_OFF = 0, CFG_GRP = 0;
   var TRACE = [];   // 当前这一轮的过程（想/用/结果/错）；右栏第四个签看它
 

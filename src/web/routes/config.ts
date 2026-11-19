@@ -192,6 +192,7 @@ export async function handleConfig(ctx: ConfigCtx): Promise<boolean> {
 
       // ── AstrBot 插件市场（只读浏览）：源地址由人配；GET 只从 config 读，不接受 query 覆盖，
       //    否则任何前端都能让服务端去 fetch 任意 URL（SSRF 面）。
+      // @seam SEAM-07 面：市场路由只读（GET）—— 安装/启用不许在浏览路径里发生（全块见 src/plugins.ts parseMarketRecords 上方）。
       if (req.method === "GET" && url.pathname === "/api/market") {
         const { OFFICIAL_MARKET, fetchMarket } = await import("../../plugins.ts");
         const registry = String(readFileConfig(deps.home).market?.registry ?? "").trim();

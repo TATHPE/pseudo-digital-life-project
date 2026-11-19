@@ -31,6 +31,22 @@ export interface MemoryRow {
   embedding: Uint8Array | null;
 }
 
+// ── @seam SEAM-04 · 记忆写入路径：单入口的成对与留痕 ────────── risk:高 ──
+//
+// 症状：库「记了但自相矛盾」——语义召回得到、关键词搜不到（fts 漏写）；
+// 向量悄悄没进（检索永远命不中，无任何报错）；外部内容混进契约层拿到永不衰减。
+// 病根在写入的**成对性**上，不在某条 SQL —— 单看每条语句都对，接缝上断。
+//
+// 不变量（动 remember / updateMemoryText / reinforce 前逐条确认还在）：
+//   I1 双库同写：memories 与 memories_fts 必须同一条路径成对写 —— 漏 fts 就是
+//      自相矛盾的库，且没人报错。
+//   I2 向量失败不静默：meta.vec_error + events(vec_insert_failed) 必须留痕；
+//      成功必须清 vec_error（一次历史失败不许让 /health 永远说坏）。
+//   I3 契约层两道闸（taint=external / 读来的 kind）只在这里挡，调用方不许绕 ——
+//      绕过 = 外部内容拿到「永不衰减」身份。
+//   I4 未知 kind 的回落必须记 unknown_kind 事件（静默回落 = 填错永远无人发现）。
+//
+// 改前必跑：node --test test/decay.test.ts test/reweight.test.ts test/weighthistory.test.ts test/surface.test.ts test/nightly.test.ts
 export function remember(db: DatabaseSync, m: NewMemory): number {
   const now = (m.now ?? new Date()).toISOString();
   const p = paramsFor(m.kind);
@@ -112,6 +128,7 @@ export function openContracts(db: DatabaseSync, now: Date, limit = 15): Array<{ 
   ).all(now.toISOString(), limit) as Array<{ id: number; text: string }>;
 }
 
+// @seam SEAM-04 面：唯一合法调用点在 server.ts /api/say 尾部（真进了装配块的 id 才算「被想起」；全块见本文件 remember 上方）。
 /**
  * 再巩固（J-1）：**只有真的进了装配块**才调用，不是“被检索到”。
  *
@@ -190,6 +207,7 @@ export function tickDecay(db: DatabaseSync, now = new Date(), minGapDays = 0.5):
 /** 三位小数（只在写库时用） */
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 
+// @seam SEAM-04 面：正文与向量必须**同一次写**（map「写入单入口」第四条抓过 server.ts 里补向量的第二个写入口；全块见本文件 remember 上方）。
 /**
  * 改正文（E-5）：**只有人**能改。
  *

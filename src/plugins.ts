@@ -168,6 +168,21 @@ export function marketUrlError(input: unknown): string | null {
   } catch { return "这不是一个合法的地址"; }
 }
 
+// ── @seam SEAM-07 · 市场浏览：外部数据的只读面 ────────── risk:低 ──
+//
+// 市场数据是**外部输入**（第三方 JSON），字段形状不可信；且按项目定位，市场是
+// 给**项目自己**看的觅食清单，不是给用户装插件的商店 —— 浏览面必须只读。
+// 年轻面（2026-11-17 上线）：还没塌过，这是预防性标注；第一塌在此追加病史行。
+//
+// 不变量（动 parseMarketRecords / applyMarketQuery / /api/market 前逐条确认还在）：
+//   I1 每个字段经 str()/nat() 归一；身份 author/name 小写归一后唯一（重复静默丢）。
+//   I2 repo/logo 只认 https 形状；新源必须带 schema_version=1 ——
+//      不认识的数据整源拒绝，不许部分采用。
+//   I3 缓存缓存的是**原始记录**，不是上一次的搜索结果（查询只作用于内存全量）。
+//   I4 市场面没有安装/启用动作 —— 要不要把某项能力接到项目上，是项目结合自身
+//      情况的决定，不许在浏览路径里顺手发生。
+//
+// 改前必跑：node --test test/plugins-market.test.ts test/plugins.test.ts
 function parseMarketRecords(source: string, raw: unknown): { source: string; meta: MarketMeta | null; all: MarketEntry[] } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("E_MARKET_SHAPE: 市场数据不是 JSON 对象");
   const obj = raw as Record<string, unknown>;

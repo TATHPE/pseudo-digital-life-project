@@ -1465,6 +1465,7 @@ export function createWebServer(deps: WebDeps) {
           // 「最后一帧是 done」这条约定留给面板和手机端。
           try { touchSession(deps.db, sess.id, { status: "idle", bump: true }); touchSession(deps.db, sess.id, { bump: true }); } catch { /* ignore */ }
         }
+        // @seam SEAM-04 面：reinforce 的唯一调用点（全块见 src/store.ts remember 上方）。
         // 再巩固（J-1）：只有**真的进了装配块**的才算"被想起"（不是被检索到）。
         // 之前 reconsolidate() 全库零调用 → recall_count 永远 0 → "想一次就更牢"从没生效。
         try {
