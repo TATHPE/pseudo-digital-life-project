@@ -1,5 +1,5 @@
 <!-- 自动生成，勿手改；重生成 npm run status，漂移由 npm run status:check 抓 -->
-生成时间：2026-11-19T08:34:50.603Z
+生成时间：2026-11-19T14:15:22.019Z
 # 当前事实（STATUS）
 
 > 机器事实只信本文件：`npm run status` 重生成，`npm run status:check` 抓漂移（挂在 npm run check 与 release:check 上）。
@@ -11,9 +11,9 @@
 
 | 项 | 值 |
 |---|---|
-| HEAD | `bd42918`（main） |
-| origin/main | `1fb549c`（ahead 1 / behind 0） |
-| 未提交改动 | 1 个文件（不含本文件） |
+| HEAD | `99d74b9`（main） |
+| origin/main | `1fb549c`（ahead 4 / behind 0） |
+| 未提交改动 | 0 个文件（不含本文件） |
 
 | 项 | 值 |
 |---|---|
@@ -21,7 +21,7 @@
 | schema | v12 |
 | 源文件（src/**/*.ts） | 138 |
 | 运行时依赖 | 4 个：casbin / msedge-tts / sherpa-onnx / sqlite-vec |
-| 打包快照（bundle-src） | ✅ 一致：182 个载荷文件（快照版本 0.1.0） |
+| 打包快照（bundle-src） | ❌ 打包快照与源码不一致，请运行 npm run desktop:sync |
 
 ## 工作区根仓（../）
 
@@ -29,4 +29,4 @@
 |---|---|
 | HEAD | `c2eaa34`（main） |
 | origin/main | 无 origin/main（本地提交为主） |
-| 未提交改动 | 2 个文件（不含本文件） |
+| 未提交改动 | 1 个文件（不含本文件） |
