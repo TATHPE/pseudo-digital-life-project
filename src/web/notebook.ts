@@ -171,6 +171,9 @@ html[data-theme="carbon"]{
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-more:hover{border-color:var(--line);color:var(--ink)}
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-composer{background:transparent;padding:0 24px 18px}
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin{border-top:0;border:1px solid var(--line-dim);border-radius:14px;background:var(--surface);box-shadow:var(--shadow);padding:10px 12px 10px 16px;align-items:center}
+/* 聚焦提示走卡面边框（line-dim→line，8%→16% 透明度），不再给 textarea 画环；
+   与陪伴视图 cp-input:focus-within 同一语汇。 */
+:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin:focus-within{border-color:var(--line)}
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin .cr{display:none}
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin .h{font-size:11px;letter-spacing:.01em;padding-bottom:0}
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin .sd{border-radius:9px;background:var(--cyan);border-color:var(--cyan);color:var(--void);font-size:12px;letter-spacing:.01em;padding:8px 14px;margin-bottom:0}
@@ -213,7 +216,11 @@ html[data-theme="carbon"]{
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-skip{border-radius:8px}
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) ::selection{background:color-mix(in srgb,var(--cyan) 30%,transparent);color:var(--ink)}
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) ::-webkit-scrollbar-thumb{border-radius:8px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) :is([role="button"],button,a,textarea,input):focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+/* 2026-11-20 修：focus 环选择器原先把 input/textarea 也圈了进去，且它含 [role="button"]
+   比下面那条「输入框免环」更特异，导致点进输入框就弹一圈蓝环（carbon 的 --cyan 是蓝色）。
+   现在环只留给按钮/链接（键盘可达性不动），输入框的聚焦提示改走卡面边框
+   （.nb-cin:focus-within，见下面 nb-cin 覆盖块）。 */
+:is(html[data-theme="daylight"],html[data-theme="carbon"]) :is([role="button"],button,a):focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 :is(html[data-theme="daylight"],html[data-theme="carbon"]) :is(input,textarea):focus-visible{outline:none;border-color:var(--cyan)}
 /* 选项按钮：一律走共用语汇里的通用三行（高亮卡片），主题级不再单独覆盖，
    避免「深色主题一套、浅色主题另一套」，也不给任何单颗按钮开小灶。
