@@ -1,6 +1,7 @@
 // 壳的全部逻辑（H-6）。**一行业务逻辑都不许在这里** —— 见 desktop/README.md。
 //
 // 四件事：拉起 sidecar · 持续健康探测（真失败才**只弹报错**，慢就继续等）· 托盘四项 · 退出时杀掉进程树。
+// 2026-11-20 用户改：关窗只是**藏进托盘**（sidecar/心跳不停），真退出只有托盘「退出」。
 //
 // 2026-11-01 用户定：① 只有桌面端，不做浏览器入口；② 崩了只弹报错；
 // ③ 「接 API 让 agent 修程序」那条路**不做**。所以这里没有回落浏览器，也没有自修。
@@ -177,6 +178,8 @@ struct AppState {
     force_ready: AtomicBool,
     /// 只导航一次（预热页与 sidecar 两条线都会调 maybe_navigate）
     navigated: AtomicBool,
+    /// sidecar 已死（BOOT FAIL）。置位后关窗 = 真退出，别留一个点什么都不动的空壳托盘。
+    dead: AtomicBool,
 }
 
 /// 双条件就绪判定抽成纯函数：单测盯住「不许退回 health 一好就换页」。
@@ -228,6 +231,7 @@ pub fn run() {
             first_frame: AtomicBool::new(false),
             force_ready: AtomicBool::new(false),
             navigated: AtomicBool::new(false),
+            dead: AtomicBool::new(false),
         })
         .setup(|app| {
             // 数据目录：JJ_HOME 优先（开发/自测用现有库），否则用 AppData 下的独立目录
@@ -302,9 +306,10 @@ pub fn run() {
                         maybe_navigate(&boot_app);
                         return;
                     }
-                    // ② 子进程真退了 → 真失败，留排障页
+                    // ② 子进程真退了 → 真失败，留排障页（这时关窗=真退出，见 on_window_event）
                     let exited = st.sidecar.lock().unwrap().as_mut().map(|s| s.exited()).unwrap_or(false);
                     if exited {
+                        st.dead.store(true, Ordering::SeqCst);
                         let msg = "sidecar 进程已退出（看 data/logs/serve.log 与 shell.log）";
                         shell_note(&boot_home, &format!("BOOT FAIL after {}s: {}", started.elapsed().as_secs(), msg));
                         eprintln!("[shell] sidecar 起不来：{msg}");
@@ -326,7 +331,7 @@ pub fn run() {
                             &boot_home);
                     }
                     if secs >= 300 {
-                        shell_note(&boot_home, "BOOT TIMEOUT 300s: 停止探测（sidecar 仍由窗口托管，关窗会一起退出）");
+                        shell_note(&boot_home, "BOOT TIMEOUT 300s: 停止探测（sidecar 仍在跑：关窗只藏托盘，托盘「退出」才收）");
                         return;
                     }
                     std::thread::sleep(Duration::from_millis(500));
@@ -395,11 +400,23 @@ pub fn run() {
             }
         })
         .on_window_event(|window, ev| {
-            if let WindowEvent::CloseRequested { .. } = ev {
-                // 关窗 = 真的退出（含杀 sidecar）。不允许"窗口关了但进程还在偷偷跑"。
-                if let Some(sc) = window.app_handle().state::<AppState>().sidecar.lock().unwrap().as_mut() {
-                    sc.stop();
+            if let WindowEvent::CloseRequested { api, .. } = ev {
+                let app = window.app_handle();
+                let st = app.state::<AppState>();
+                // sidecar 已死（BOOT FAIL）：关窗就真的退出，别留一个点什么都不动的空壳托盘。
+                if st.dead.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    if let Some(sc) = st.sidecar.lock().unwrap().as_mut() {
+                        sc.stop();
+                    }
+                    app.exit(0);
+                    return;
                 }
+                // 关窗 = 藏进托盘（2026-11-20 用户改）：她继续活着 —— sidecar、心跳都不停，
+                // 真退出只有一条路：托盘菜单「退出」（先礼后兵杀 sidecar）。
+                // 原设计是"关窗即杀（不允许窗口关了进程还在偷偷跑）"，与常规软件的关闭习惯相悖，翻案。
+                api.prevent_close();
+                let _ = window.hide();
             }
         })
         .run(tauri::generate_context!())

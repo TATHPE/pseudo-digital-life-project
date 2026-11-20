@@ -44,7 +44,9 @@ ok("sidecar 用 taskkill /T 杀进程树", /\/T/.test(rs));
 // 2026-11 的设计：sidecar 起不来只弹报错（说清哪步失败、日志在哪），不回落浏览器
 ok("起不来只弹报错（不回落浏览器）", /show_boot_error/.test(rs) && !/fallback_to_browser/.test(rs));
 ok("托盘四项齐全", ["暂停 / 继续心跳", "打开数据目录", "导出备份", "退出"].every((s) => rs.includes(s)));
-ok("关闭窗口会 stop() sidecar", /CloseRequested/.test(rs));
+// 2026-11-20 改：关窗藏进托盘（她继续活着），真退出只有托盘「退出」；sidecar 死了关窗才真退。
+ok("关窗藏进托盘（prevent_close + hide，不杀 sidecar）", /CloseRequested/.test(rs) && /prevent_close/.test(rs) && /\.hide\(\)/.test(rs));
+ok("sidecar 死了（BOOT FAIL）之后关窗才真退出", /dead/.test(rs));
 
 /** ③b 卸载安全（2026-11-14）：NSIS 会沿 junction 递归删目录，发布快照里不许有链接。
  *  CI 上没打包快照时跳过（发布侧另有 release:check 守同一条）。 */
