@@ -26,6 +26,7 @@ export const PUBLIC = [
   "ops/24-基准与口径.md",
   "ops/25-常驻指令-设计记录.md",
   "runtime/26-降级与编排.md",
+  "design/27-感知层.md",
 ];
 
 const ROOT = process.cwd();
