@@ -35,13 +35,22 @@ export function wslAutonomous(home: string): boolean {
   return readFileConfig(home).wsl?.autonomous === true;
 }
 
-/** wsl.exe 的输出常是 UTF-16LE（带 BOM）；按 BOM 判，两种都吃得下 */
+/** wsl.exe 的输出常是 UTF-16LE（有无 BOM 两种都遇到）；按 BOM / 空字节特征判，两种都吃得下 */
 function wsl(args: string[], timeoutMs = 60_000): { code: number; out: string } {
   const r = spawnSync("wsl.exe", args, { encoding: "buffer", timeout: timeoutMs, windowsHide: true });
   const buf = r.stdout as Buffer | null;
   let out = "";
   if (buf && buf.length) {
-    out = buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe ? buf.toString("utf16le") : buf.toString("utf8");
+    // 2026-11-20 病史：`wsl -l -v` 在领地导入后输出**无 BOM 的 UTF-16LE**，按 UTF-8 解出
+    // `U\0b\0u\0…` 全乱 → detect() 空列表 → setup 试图重装 → ERROR_ALREADY_EXISTS。
+    // 判据：有 BOM 直接 UTF-16LE；无 BOM 但隔字节是 \0（ASCII 的 UTF-16LE 特征）也按 UTF-16LE。
+    const hasBom = buf[0] === 0xff && buf[1] === 0xfe;
+    const looksUtf16 =
+      buf.length >= 8 &&
+      buf[1] === 0 && buf[3] === 0 && buf[5] === 0 && buf[7] === 0 &&
+      (buf[0] !== 0 || buf[2] !== 0); // 排除本身就全 NUL 的空输出
+    if (hasBom || looksUtf16) out = buf.toString("utf16le");
+    else out = buf.toString("utf8");
   }
   return { code: r.status ?? 127, out: out.trim() };
 }
