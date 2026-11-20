@@ -139,6 +139,13 @@ export interface FileConfig {
     autonomous?: boolean;
   };
   /**
+   * 感知层 S2 固定源（design/27 §6，2026-11-20）：她每天用领地 Lightpanda 看的首页清单。
+   * 不配置 = 默认 Hacker News 一个；标题级起步，课程表见 27 §6.3。
+   */
+  perception?: {
+    webSources?: Array<{ id: string; url: string }>;
+  };
+  /**
    * 眼（2026-11-12）：截图 + 视觉理解。屏幕内容默认只走本地；cloudEnabled 是人开的隐私闸，
    * 开了才允许把截图发云端（key 走 SecretStore 的 vision 槽）。
    * 2026-11-15：provider 不再限定 `ollama | cloud` 两个字面量 —— 那是把用户的选择钉死。
@@ -238,6 +245,7 @@ export function writeFileConfig(home: string, patch: FileConfig): FileConfig {
     agent: { ...(cur.agent ?? {}), ...(patch.agent ?? {}) },
     host: { ...(cur.host ?? {}), ...(patch.host ?? {}) },
     wsl: { ...(cur.wsl ?? {}), ...(patch.wsl ?? {}) },
+    perception: { ...(cur.perception ?? {}), ...(patch.perception ?? {}) },
     vision: { ...(cur.vision ?? {}), ...(patch.vision ?? {}) },
     tts: { ...(cur.tts ?? {}), ...(patch.tts ?? {}) },
     pal: { ...(cur.pal ?? {}), ...(patch.pal ?? {}) },

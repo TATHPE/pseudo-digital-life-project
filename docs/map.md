@@ -8,7 +8,7 @@
 
 | 项 | 数量 |
 |---|---|
-| 源文件（src/**/*.ts） | 139 |
+| 源文件（src/**/*.ts） | 141 |
 | 错误码 E_* | 284 |
 | verbs | 33 |
 | CLI 子命令 | 43 |
@@ -422,6 +422,8 @@
 | `src/overview.ts` | 状态总览（阶段 1 数据层 + 阶段 2 开关 + 阶段 3 存储下钻，2026-11-15）： |
 | `src/pal.ts` | 陪伴形象与背景（2026-11-13）：内置 + 用户自定义，设置页里点一下就换。 |
 | `src/pathsafe.ts` | 路径安全与项目根（叶子模块，2026-11-09 从 verbs.ts / project.ts 抽出）。 |
+| `src/perception-types.ts` | 感知层共享类型（SEAM-09）：只放 S1/S2 都要用的形状，无任何依赖。 |
+| `src/perception-web.ts` | 感知层 S2：浏览器感官（design/27 §2.2/§6.2，2026-11-20 定案 Lightpanda）。 |
 | `src/perception.ts` | 感知层（design/27）：无人时段的采样会话——S1 本地源采集 → 她的显著性判定 → observations 入库 → 回执。 |
 | `src/permcheck.ts` | 权限自查（docs/ops/22 §0.4「权限自查」）：回答「**这个能力现在为什么不能用**」。 |
 | `src/persona.ts` | import { readFileSync, mkdirSync, existsSync, readdirSync } from "node |

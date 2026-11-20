@@ -165,4 +165,4 @@ web/timeline.ts   时间轴分组（按天 + 沉默间隔插缝）
 | SEAM-06 | UI 接线：控件到接口的三件套与失败可见 | `src/web/ui/notebook.js`（jsend 之后） | ui-wiring · web |
 | SEAM-07 | 市场浏览：外部数据只读面（年轻面，预防性标注） | `src/plugins.ts`（parseMarketRecords） | plugins-market · plugins |
 | SEAM-08 | WSL 领地：argv 直传 / 硬禁区 / 快照兜底 | `src/wsl.ts`（renderExec） | wsl |
-| SEAM-09 | 感知采样：外部内容只进感知通道 / 判定失败不入库（年轻面，P0 2026-11-20） | `src/perception.ts`（runSample） | perception |
+| SEAM-09 | 感知采样：外部内容只进感知通道 / 判定失败不入库（S2 浏览器源 2026-11-20 接入） | `src/perception.ts`（runSample）+ `src/perception-web.ts`（领地 Lightpanda 执行器） | perception · perception-web |

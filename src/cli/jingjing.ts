@@ -1733,11 +1733,12 @@ ${r.pass}/${r.total} 拦截/放行符合预期`);
       return;
     }
     case "perceive": {
-      // 感知层 P0（design/27）：跑一次采样会话——S1 本地源采集 → 她判定 → observations → 回执。
+      // 感知层 P0/P1（design/27）：S1 本地源 + S2 领地浏览器（Lightpanda）→ 她判定 → observations → 回执。
       // --dry 只采集预览（不判定、不入库、不计数）。无人调度走 standing：
       //   standing add --id morning-look --when "daily 09:30" --run node.run_script
       //     --slots '{"script":"src/cli/jingjing.ts","args":"perceive"}' --because "……"
       const { runSample, buildJudge } = await import("../perception.ts");
+      const { buildWebSensor, DEFAULT_WEB_SOURCES } = await import("../perception-web.ts");
       const d = openDb(dbFile);
       const cfg = resolveConfig(HOME);
       const store = createSecretStore(join(HOME, "secrets"));
@@ -1745,8 +1746,14 @@ ${r.pass}/${r.total} 拦截/放行符合预期`);
       for (const p of ["deepseek", "anthropic", "openai"] as Provider[]) { const k = store.get(p); if (k) keys[p] = k; }
       const dry = rest.includes("--dry");
       const judge = dry ? undefined : buildJudge({ db: d.db, roles: cfg.roles, apiKeys: keys });
+      // S2 感官：领地名读 config（默认 Ubuntu）；源清单 config 覆盖，缺省 HN 一个。
+      const fc = readFileConfig(HOME);
+      const web = buildWebSensor(
+        { distro: fc.wsl?.distro?.trim() || "Ubuntu" },
+        fc.perception?.webSources?.length ? fc.perception.webSources : DEFAULT_WEB_SOURCES,
+      );
       const r = await runSample({
-        db: d.db, home: HOME, dataRoot: dirname(HOME), judge, dryRun: dry,
+        db: d.db, home: HOME, dataRoot: dirname(HOME), judge, web, dryRun: dry,
       });
       console.log(JSON.stringify(r, null, 2));
       return;
