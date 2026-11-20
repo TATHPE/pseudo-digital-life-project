@@ -1,5 +1,5 @@
 <!-- 自动生成，勿手改；重生成 npm run status，漂移由 npm run status:check 抓 -->
-生成时间：2026-11-20T09:35:03.707Z
+生成时间：2026-11-20T10:06:12.947Z
 # 当前事实（STATUS）
 
 > 机器事实只信本文件：`npm run status` 重生成，`npm run status:check` 抓漂移（挂在 npm run check 与 release:check 上）。
@@ -11,8 +11,8 @@
 
 | 项 | 值 |
 |---|---|
-| HEAD | `b3bd40d`（main） |
-| origin/main | `1fb549c`（ahead 12 / behind 0） |
+| HEAD | `bbc23d0`（main） |
+| origin/main | `1fb549c`（ahead 14 / behind 0） |
 | 未提交改动 | 0 个文件（不含本文件） |
 
 | 项 | 值 |
