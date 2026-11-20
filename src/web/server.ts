@@ -8,7 +8,7 @@ import { BadJsonError, readJson } from "./body.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { whaleSvg } from "./brand.ts";
 import * as deskT from "./desk.ts";
-import { groupTimeline, type Msg } from "./timeline.ts";
+import { groupTimeline, timelineOrder, type Msg } from "./timeline.ts";
 import { appendEvent, newEventId, readEvents } from "../journal.ts";
 import { openSession, touchSession, closeSession, listSessions, getSession, titleFrom, branchSession, undoSession, undoKeep } from "../sessions.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -1018,11 +1018,19 @@ export function createWebServer(deps: WebDeps) {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/timeline") {
-        const blocks = groupTimeline(messages(deps.db, deps.inboxDir) as Msg[]);
+        const raw = messages(deps.db, deps.inboxDir);
+        const blocks = groupTimeline(raw as Msg[]);
+        // 按位配对（2026-11-19 修）：groupTimeline 按 timelineOrder 排序后逐条产块，
+        // 第 n 个 msg 块就是排序后第 n 条消息 —— 走位次拿载荷，不再按 ts+role 反查。
+        // 以前 find 分不清同毫秒的两条 agent_reply（并发轮 / 冻结的测试时钟），
+        // 过程、档位、工具全配到第一条上，还会把 agent 的载荷挂到同 ts 的 user 块上。
+        // 顺带：messages() 只读一次（以前每个块都全量重读一遍）。
+        const ordered = timelineOrder(raw as Msg[]) as MsgEx[];
+        let mi = 0;
         // 顺带把 agent 正文渲染成 HTML（markdown 只实现一份，在服务端）
         const out = blocks.map((b) => {
           if (b.type !== "msg") return b;
-          const src = (messages(deps.db, deps.inboxDir) as MsgEx[]).find((m) => m.ts === b.ts && m.role === "agent");
+          const src = ordered[mi++];
           const html = b.role === "agent" ? renderMarkdown(b.text) : null;
           return {
             ...b, ...(html ? { html } : {}),

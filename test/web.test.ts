@@ -127,9 +127,9 @@ test("POST /api/say：SSE 流式返回，并把两条事件写进 inbox", async 
 });
 
 test("档位随轮落库：agent_reply 带 mode，timeline 透传（工作/聊天分流呈现的地基）", async () => {
-  // 不用 start()：它的 now() 冻死在同一个毫秒，两条 agent_reply 的 ts 就相同，
-  // /api/timeline 按 ts+role 回填 trace/mode 会撞到第一条上（find 分不清两轮）。
-  // 这里让时钟每调一次走一秒，两轮的 ts 一定不同。
+  // 写这条时 timeline 还按 ts+role 反查回填：同毫秒的两轮会撞到第一条上，只能用
+  // 推进时钟绕开。2026-11-19 已改成按位配对（见下一条「按位配对」测试的冻死时钟
+  // 复现），这条保留推进时钟写法，顺带覆盖「ts 不同」的常规路径。
   const dir = mkdtempSync(join(tmpdir(), "jj-mode-"));
   const d = openDb(join(dir, "m.db"));
   remember(d.db, { layer: "contract", kind: "promise", text: "不要在工作时段主动打扰" });
@@ -159,6 +159,43 @@ test("档位随轮落库：agent_reply 带 mode，timeline 透传（工作/聊�
     assert.equal(agents.length, 2, "两问两答");
     assert.equal(agents[0].mode, "work", "工作轮次要能认出来");
     assert.equal(agents[1].mode, "chat", "聊天轮次的判据也在");
+  } finally { srv.close(); }
+});
+
+test("timeline 回填按位配对：同毫秒落库的两轮各拿各的档位，agent 载荷不挂到 user 块（2026-11-19 修）", async () => {
+  // 复现条件就是冻死的时钟：两轮的 utterance 与 agent_reply 四条消息全同一个 ts。
+  // 修法见 server.ts /api/timeline：块与消息按 timelineOrder 位次一一配对，
+  // 不再按 ts+role find（旧写法会把两轮的过程/档位全配到第一条 agent_reply 上，
+  // 还会把 agent 的载荷挂到同 ts 的 user 块上 —— 并发轮一开就是真事故）。
+  const dir = mkdtempSync(join(tmpdir(), "jj-modefix-"));
+  const d = openDb(join(dir, "m.db"));
+  remember(d.db, { layer: "contract", kind: "promise", text: "不要在工作时段主动打扰" });
+  remember(d.db, { layer: "narrative", kind: "episode", text: "你提到 importance 影响衰减速率" });
+  const t0 = Date.parse("2026-10-28T12:00:00Z");
+  const srv = createWebServer({
+    db: d.db, inboxDir: join(dir, "inbox"), home: dir,
+    getTransport: () => { throw new Error("测试不该真调模型"); },
+    getEmbedder: () => null,
+    getConfig: () => ({ ollama: "http://127.0.0.1:11434", roles: { express: { provider: "deepseek", model: "deepseek-chat", embed: { provider: "ollama", model: "bge-m3" } } } }),
+    now: () => new Date(t0),   // 冻死：四条消息全同 ts
+    reply: async function* () { yield "在。"; },
+  });
+  const base = `http://127.0.0.1:${await listenSafe(srv)}`;
+  try {
+    const H = { "content-type": "application/json", "x-jj": "1" };
+    await fetch(`${base}/api/mode`, { method: "POST", headers: H, body: JSON.stringify({ mode: "work" }) });
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
+    await fetch(`${base}/api/mode`, { method: "POST", headers: H, body: JSON.stringify({ mode: "chat" }) });
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "在吗" }) })).text();
+
+    const tl = await (await fetch(`${base}/api/timeline`)).json() as any[];
+    const agents = tl.filter((b: any) => b.type === "msg" && b.role === "agent");
+    assert.equal(agents.length, 2, "两问两答");
+    assert.equal(agents[0].mode, "work", "第一条拿第一条的档位");
+    assert.equal(agents[1].mode, "chat", "同 ts 的第二条拿自己的 —— 不许全配到第一条上");
+    const users = tl.filter((b: any) => b.type === "msg" && b.role === "user");
+    assert.ok(users.length === 2 && users.every((u: any) => u.mode === undefined && !u.trace),
+      "agent 的载荷（mode/trace）不许挂到同 ts 的 user 块上");
   } finally { srv.close(); }
 });
 

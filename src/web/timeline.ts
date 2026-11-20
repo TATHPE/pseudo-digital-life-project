@@ -22,10 +22,22 @@ export function dayLabel(iso: string): string {
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${w}`;
 }
 
+/** 时间轴的统一排序（groupTimeline 内部用的就是它）。逐条产块的配对契约：
+ *  groupTimeline 按这份排序**逐条**产 msg 块 —— 第 n 个 msg 块就是排序后第 n 条消息。
+ *  回填载荷（tools / trace / mode）的调用方必须走同一位次配对，**不许按 ts+role 反查**：
+ *  同毫秒落库的两条消息（并发轮 / 冻结的测试时钟）会让 find 全配到第一条上，
+ *  过程、档位、工具互相串轮（2026-11-19 修，见 web.test.ts「按位配对」测试）。 */
+export function timelineOrder(msgs: Msg[]): Msg[] {
+  // 三路比较：以前 `(a.ts < b.ts ? -1 : 1)` 对相等 ts 恒返 1，是不自洽的比较器 ——
+  // 规范上结果未定义（实测 V8 没真倒过序，是实现的巧合不是承诺）。相等返 0 换来
+  // 规范保证的稳定排序：同毫秒的消息按落库顺序展示（追加序 = 真实发生序）。
+  return [...msgs].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+}
+
 export function groupTimeline(msgs: Msg[], gapMs = GAP_MS): Block[] {
   const out: Block[] = [];
   let lastDay = "", lastTs = 0;
-  for (const m of [...msgs].sort((a, b) => (a.ts < b.ts ? -1 : 1))) {
+  for (const m of timelineOrder(msgs)) {
     const t = new Date(m.ts).getTime();
     const day = new Date(m.ts).toDateString();
     if (day !== lastDay) {
