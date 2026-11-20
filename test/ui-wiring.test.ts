@@ -28,6 +28,18 @@ test("工作/聊天分流呈现：过程只上工作轮次的对话流", () => {
   assert.ok(NB.includes("b.mode === 'work'"), "分流判据是随轮落库的档位");
 });
 
+test("壳的正门退出要写干净关机标记（/api/shutdown → markCleanShutdown）", () => {
+  // 不能真发请求（该路由 process.exit 会杀掉测试进程），照本文件的源码断言惯例盯接线；
+  // 标记本身的生命周期（写/读/吃掉）由 bootmark.test.ts 的行为测试覆盖。
+  const SRV = readFileSync(new URL("../src/web/server.ts", import.meta.url), "utf8");
+  const i = SRV.indexOf('"/api/shutdown"');
+  assert.ok(i > 0, "要有 /api/shutdown 路由");
+  const block = SRV.slice(i, i + 800);
+  assert.ok(block.includes("markCleanShutdown"),
+    "退出前要写干净关机标记（boot.ts 断电检测靠它区分体面退出 / 崩溃 / 断电）");
+  assert.ok(block.includes("clearDeskRuntime"), "令牌文件也还是要清（2026-11-05 的行为不许回退）");
+});
+
 test("文档忘掉后给撤销落点（调 /api/docs/:id/restore）", () => {
   assert.ok(NB.includes("function docForgotten"), "要有忘掉后的落点页（照 memForgotten）");
   assert.ok(NB.includes("/restore'"), "恢复要走接口");

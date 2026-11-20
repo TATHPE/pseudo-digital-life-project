@@ -654,6 +654,11 @@ export function createWebServer(deps: WebDeps) {
         const g = writeGuarded(req); if (!g.ok) { json(res, 403, { error: g.reason }); return; }
         const deskT2 = await import("./desk.ts");
         deskT2.clearDeskRuntime(deps.home);
+        // 干净关机标记（2026-11-20 修）：boot.ts 的断电检测靠 .clean_shutdown 区分
+        // 「体面退出 / 崩溃 / 断电」。以前只有 CLI verify 写它 —— 壳的正门（本接口）
+        // 从没写过，托盘「退出」在下次启动眼里一直和被 taskkill 一模一样。
+        const bootT = await import("../boot.ts");
+        bootT.markCleanShutdown(deps.home);
         json(res, 200, { ok: true, bye: true });
         // 先把响应发出去，再退（否则壳那边拿到的是连接被重置）
         setTimeout(() => process.exit(0), 60);

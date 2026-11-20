@@ -4,7 +4,7 @@
  *   无 clean 标志但 boot 未变   → crash（进程被杀）
  *   有 clean 标志               → restart（正常关机/重启）
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFile } from "./fsx.ts";
 import type { Outage, OutageKind } from "./types.ts";
@@ -25,6 +25,9 @@ export function markStart(dir: string): { prevBootId: string | null; clean: bool
   let prevBootId: string | null = null;
   try { prevBootId = readFileSync(join(dir, BOOT), "utf8").trim(); } catch { /* first boot */ }
   atomicWriteFile(join(dir, BOOT), bootId());
+  // 标记是一次性的：读到就吃掉（2026-11-20 修）。不吃掉的话，第一次体面退出之后，
+  // 再往后发生的真崩溃也会被误读成正常关机 —— 断电感知从那一刻起全部失灵。
+  clearCleanShutdown(dir);
   return { prevBootId, clean };
 }
 
@@ -34,7 +37,9 @@ export function markCleanShutdown(dir: string): void {
 
 export function clearCleanShutdown(dir: string): void {
   const p = join(dir, CLEAN);
-  if (existsSync(p)) { try { require("node:fs").unlinkSync(p); } catch { /* ignore */ } }
+  // 以前写的是 require("node:fs")：本仓是 ESM，require 未定义，ReferenceError
+  // 被 try/catch 静默吞 —— 就算有人调用过它，文件也从没真删成过（死上加死）。
+  if (existsSync(p)) { try { unlinkSync(p); } catch { /* ignore */ } }
 }
 
 /** 由"最后一条事件时间"与"现在"推断缺口（精度 ±tick，默认 60s） */
