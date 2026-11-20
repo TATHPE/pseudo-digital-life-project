@@ -1,5 +1,5 @@
-/** M0 schema（02 §4 + 18 §1 的 outage/审计） */
-export const SCHEMA_VERSION = 12;
+/** M0 schema（02 §4 + 18 §1 的 outage/审计）。13 起：感知层 observations（design/27 §4） */
+export const SCHEMA_VERSION = 13;
 
 export const MIGRATION_001 = `
 PRAGMA journal_mode=WAL;
@@ -151,4 +151,24 @@ CREATE TABLE IF NOT EXISTS outages (
   est_error_s INTEGER NOT NULL DEFAULT 60,
   last_event_id TEXT, created_at TEXT NOT NULL
 );
+
+-- 感知层（design/27 §4）：她无人时段的经历，不是事实认定。
+-- 只存她判过显著的（notable/odd）；trivial 只进回执不占表。
+-- 无证据链不入库；token_cost 全记账；decayed 后不可被检索复活（仅审计）。
+CREATE TABLE IF NOT EXISTS observations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL,                     -- 看到的时间（ISO）
+  source TEXT NOT NULL,                 -- sensor id：local.system / local.file / local.schedule
+  summary TEXT NOT NULL,                -- 一句话：看到了什么
+  evidence TEXT NOT NULL,               -- 证据链：路径 / 表行 / URL + 摘要（≤500 字）
+  salience TEXT NOT NULL CHECK (salience IN ('notable','odd')),
+  reason TEXT NOT NULL,                 -- 她为什么觉得值得记（≤200 字）
+  token_cost INTEGER NOT NULL DEFAULT 0,
+  promoted INTEGER DEFAULT 0,           -- 升格进 memories 后回填行 id；0=未升格
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','decayed')),
+  dedupe_key TEXT NOT NULL,             -- 当日去重键：memories#12 / outages#3 / file:xx.md
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_obs_ts ON observations(ts);
+CREATE INDEX IF NOT EXISTS ix_obs_dedupe ON observations(dedupe_key, ts);
 `;

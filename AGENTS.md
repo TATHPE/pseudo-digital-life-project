@@ -90,6 +90,7 @@ links.ts          记忆之间的边（why 上限 60：放得下 cos/字面 判�
 proposals.ts      「它想做但需要人点头」的提议卡（写 data/pending，不执行）
 notify.ts         回执通道（送达≠已读；3 天没人读就停用对应常驻指令）
 standing.ts       常驻指令（只收模板、必须指定通知通道、每次触发现开 60 秒窗口）
+perception.ts     感知层 P0（design/27）：S1 本地源采样 → 她的显著性判定 → observations → 回执
 posture.ts        **永远 full**（2026-11-04 档位 UI 删了）；JJ_PARANOID=1 回到什么都问
 memoryonly.ts     本地模型能碰的工具白名单（只记忆类，执行侧也校验）
 
@@ -164,3 +165,4 @@ web/timeline.ts   时间轴分组（按天 + 沉默间隔插缝）
 | SEAM-06 | UI 接线：控件到接口的三件套与失败可见 | `src/web/ui/notebook.js`（jsend 之后） | ui-wiring · web |
 | SEAM-07 | 市场浏览：外部数据只读面（年轻面，预防性标注） | `src/plugins.ts`（parseMarketRecords） | plugins-market · plugins |
 | SEAM-08 | WSL 领地：argv 直传 / 硬禁区 / 快照兜底 | `src/wsl.ts`（renderExec） | wsl |
+| SEAM-09 | 感知采样：外部内容只进感知通道 / 判定失败不入库（年轻面，P0 2026-11-20） | `src/perception.ts`（runSample） | perception |

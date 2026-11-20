@@ -1,0 +1,355 @@
+/**
+ * 感知层（design/27）：无人时段的采样会话——S1 本地源采集 → 她的显著性判定 → observations 入库 → 回执。
+ *
+ * 为什么需要它（27 §0）：此前新经验率 = f(用户输入)，用户不说话记忆就冻结；
+ * 消化系统（衰减/再巩固/反思）齐全，但从来只有对话一根喂食管。
+ *
+ * 三条纪律（27 §3，测试都在 test/perception.test.ts）：
+ *  ① **外部内容只进感知通道，永不进动作通道**（taint=external 的正名，docs/ops/25 §3）——
+ *    网页/文件里的文字只是「被看到的东西」，动作只由心跳、standing、用户三种内部议程触发；
+ *  ② **宁可漏记，不可假记**：无证据链不入库；判定器失败或缺失 → 本批全部不入库（下次重试）；
+ *  ③ **跑完必须被看见**：每次会话写一条回执（notify.ts，送达≠已读；3 天没人读上层应停用）。
+ *
+ * @seam SEAM-09（年轻面，预防性标注）：感知采样链「采集 → 判定 → 入库」。
+ *   风险史：暂无（P0 上线 2026-11-20）。
+ *   不变量：a) 判定失败不推进光标（重试语义）也不入库；b) trivial 不占表；
+ *   c) observations.decayed 后不可被检索复活（夜间整理只消费 active）。
+ *   改前必跑：test/perception.test.ts；接 P1 浏览器源时先重读 design/27 §3 纪律 ①。
+ */
+import type { DatabaseSync } from "node:sqlite";
+import { readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { meta, setMeta } from "./db.ts";
+import { pushReceipt } from "./notify.ts";
+import { inQuietHours, DEFAULT_PROFILE } from "./heartbeat.ts";
+import { dayRange, record, estimateCost } from "./budget.ts";
+import { localDay } from "./localday.ts";
+import { createChatTransport, routerFrom } from "./transport.ts";
+
+/** 采集产物：一条「看到了什么」。key 当日去重，evidence 是审计证据链 */
+export interface Candidate {
+  source: string;    // local.system / local.file / local.schedule
+  key: string;       // 去重键：outages#3 / file:xx.md / memories#12 / anniv#12
+  summary: string;   // 一句话，给判定器看
+  evidence: string;  // 证据链：来源坐标 + 时间 + 摘要（≤500 字）
+}
+
+/** 她对一条候选的判定（design/27 §3.2：显著性是三个自主权之一，交给模型） */
+export interface Verdict {
+  idx: number;
+  verdict: "notable" | "trivial" | "odd";
+  reason: string;    // 为什么——将来要能回答「你当时为什么记这条」
+}
+
+export interface SampleBudget {
+  /** 当日采样会话上限（默认 2：一次上午一次下午，夜里静音） */
+  maxPerDay: number;
+  /** 单场喂给判定器的候选上限 */
+  maxCandidates: number;
+}
+export const DEFAULT_BUDGET: SampleBudget = { maxPerDay: 2, maxCandidates: 12 };
+
+/** 判定器：把候选交给模型，回来的是逐条判定 + 本次 token 消耗（全记账） */
+export type Judge = (candidates: Candidate[]) => Promise<{ verdicts: Verdict[]; tokens: number }>;
+
+// ─── S1 源：系统事件（outages 表，18 §2 的既有数据，现在第一次被「看见」）─────────
+
+const OUTAGE_CN: Record<string, string> = { power: "断电", crash: "崩溃", restart: "重启" };
+
+function collectSystem(db: DatabaseSync, since: Date): Candidate[] {
+  const rows = db.prepare(
+    `SELECT id, kind, from_ts, to_ts, est_error_s, created_at FROM outages
+     WHERE julianday(created_at) > julianday(?) ORDER BY id ASC LIMIT 20`,
+  ).all(since.toISOString()) as Array<{ id: number; kind: string; from_ts: string; to_ts: string; est_error_s: number }>;
+  return rows.map((r) => ({
+    source: "local.system",
+    key: `outages#${r.id}`,
+    summary: `机器${OUTAGE_CN[r.kind] ?? r.kind}过一次（${r.from_ts.slice(11, 16)}–${r.to_ts.slice(11, 16)}）`,
+    evidence: `outages#${r.id} kind=${r.kind} from=${r.from_ts} to=${r.to_ts} est_error_s=${r.est_error_s}`,
+  }));
+}
+
+// ─── S1 源：工作区文件动静（dataRoot 浅层扫描；她自己的工作目录不算「外部消息」）───
+
+/** 她自己的产出目录不算外部动静——那些是她干的活，不是世界给她的输入 */
+const SELF_DIRS = new Set([
+  "data", "logs", "notify", "standing", "snapshots", "backups", "trash",
+  "node_modules", "inbox", "pending", ".git",
+]);
+
+function collectFiles(dataRoot: string, since: Date): Candidate[] {
+  const out: Candidate[] = [];
+  let entries;
+  try { entries = readdirSync(dataRoot, { withFileTypes: true }); } catch { return out; }
+  for (const e of entries) {
+    if (e.name.startsWith(".") || SELF_DIRS.has(e.name)) continue;
+    const p = join(dataRoot, e.name);
+    let st;
+    try { st = statSync(p); } catch { continue; }
+    if (st.mtime.getTime() <= since.getTime()) continue;
+    const rel = relative(dataRoot, p);
+    out.push({
+      source: "local.file",
+      key: `file:${rel}`,
+      summary: `工作区${e.isDirectory() ? "目录" : "文件"}「${rel}」有了动静（${st.size} 字节）`,
+      evidence: `file:${rel} mtime=${st.mtime.toISOString()} bytes=${st.size}`,
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+// ─── S1 源：日程（当天到期的承诺/待办 + 周年；与 heartbeat 同源查询，但只看不催）───
+
+function collectSchedule(db: DatabaseSync, now: Date): Candidate[] {
+  const out: Candidate[] = [];
+  const today = now.toISOString();
+  const due = db.prepare(
+    `SELECT id, text, kind FROM memories
+     WHERE status='active' AND kind IN ('promise','todo') AND valid_to IS NOT NULL
+       AND julianday(valid_to) <= julianday(?) AND julianday(valid_to) > julianday(?) - 2
+     ORDER BY id ASC LIMIT 5`,
+  ).all(today, today) as Array<{ id: number; text: string; kind: string }>;
+  for (const r of due) {
+    out.push({
+      source: "local.schedule",
+      key: `memories#${r.id}`,
+      summary: `有一条${r.kind === "promise" ? "承诺" : "待办"}到日子了：${r.text.slice(0, 60)}`,
+      evidence: `memories#${r.id} kind=${r.kind} valid_to<=${today}`,
+    });
+  }
+  // 周年：与 heartbeat findReason 同一判法（localtime 取 mm-dd，排除今天刚写下的）
+  const mmdd = `${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const anni = db.prepare(
+    `SELECT id, text, created_at FROM memories
+     WHERE status='active' AND strftime('%m-%d', created_at, 'localtime')=?
+     ORDER BY importance DESC LIMIT 5`,
+  ).all(mmdd) as Array<{ id: number; text: string; created_at: string }>;
+  for (const r of anni) {
+    if (new Date(r.created_at).getFullYear() === now.getFullYear()) continue; // 今年刚写的不是周年
+    out.push({
+      source: "local.schedule",
+      key: `anniv#${r.id}`,
+      summary: `一条记忆的周年：${r.text.slice(0, 60)}`,
+      evidence: `memories#${r.id} anniversary ${mmdd} created=${r.created_at}`,
+    });
+  }
+  return out.slice(0, 8);
+}
+
+// ─── 采样会话 ────────────────────────────────────────────────────────────────────
+
+export interface SampleDeps {
+  db: DatabaseSync;
+  /** 数据目录（回执写这里） */
+  home: string;
+  /** 工作区域根（local.file 扫描根；通常是 home 的上层） */
+  dataRoot: string;
+  now?: Date;
+  judge?: Judge;
+  budget?: Partial<SampleBudget>;
+  /** 只采集预览：不判定、不入库、不计数、不推进光标 */
+  dryRun?: boolean;
+}
+
+export interface SampleReport {
+  ok: boolean;
+  /** 被哪道门拦下：quiet | budget（dryRun 不算被拦） */
+  skipped?: string;
+  collected: number;
+  stored: number;
+  tokenCost: number;
+  /** 判定器真的跑成了吗（失败/缺 judge 都不入库） */
+  judged: boolean;
+  judgeError?: string;
+  receiptId?: string;
+  /** 审计明细：哪个源失败了、为什么没记 */
+  notes: string[];
+}
+
+/**
+ * 一次采样会话（design/27 §3.2 的时序）。
+ * 光标语义：判定成功才推进——失败的下场会话原样再看一遍（重试），符合「宁漏不假」。
+ */
+export async function runSample(deps: SampleDeps): Promise<SampleReport> {
+  const now = deps.now ?? new Date();
+  const budget = { ...DEFAULT_BUDGET, ...deps.budget };
+  const notes: string[] = [];
+  const report: SampleReport = { ok: true, collected: 0, stored: 0, tokenCost: 0, judged: false, notes };
+
+  // ① 静音门：跟 beat 同作息（23:30–08:00）。夜里不看，也没有值得她醒的事。
+  if (inQuietHours(now.getHours() * 60 + now.getMinutes(), DEFAULT_PROFILE)) {
+    return { ...report, ok: false, skipped: "quiet" };
+  }
+  // ② 预算门：当日会话次数。dryRun 不计数（预览不该花掉真实配额）。
+  const day = localDay(now);
+  const countKey = `perception_sessions_${day}`;
+  const used = Number(meta(deps.db, countKey) ?? "0");
+  if (!deps.dryRun && used >= budget.maxPerDay) {
+    return { ...report, ok: false, skipped: "budget" };
+  }
+
+  // ③ 采集：每源独立 try/catch，一个源坏不炸整场（失败记 notes，回执里看得见）
+  const cursorOf = (source: string) => {
+    const c = meta(deps.db, `perception_cursor_${source}`);
+    return c ? new Date(c) : new Date(now.getTime() - 86400_000); // 首次回看一天
+  };
+  let candidates: Candidate[] = [];
+  try { candidates = candidates.concat(collectSystem(deps.db, cursorOf("local.system"))); }
+  catch (e) { notes.push(`local.system 采集失败：${String(e).slice(0, 80)}`); }
+  try { candidates = candidates.concat(collectFiles(deps.dataRoot, cursorOf("local.file"))); }
+  catch (e) { notes.push(`local.file 采集失败：${String(e).slice(0, 80)}`); }
+  try { candidates = candidates.concat(collectSchedule(deps.db, now)); }
+  catch (e) { notes.push(`local.schedule 采集失败：${String(e).slice(0, 80)}`); }
+
+  // ④ 当日去重：同一条东西今天**判定过**（无论记没记）就不再打扰她——
+  //    两层：observations 里当日已入库的，加上「当日已见清单」（trivial 也要留痕，
+  //    否则被判过不值一提的东西每场会话都会被重新看一遍、重新判一遍）
+  const seenKey = `perception_seen_${day}`;
+  const seen = new Set<string>(JSON.parse(meta(deps.db, seenKey) ?? "[]") as string[]);
+  const { start } = dayRange(now);
+  candidates = candidates.filter((c) =>
+    !seen.has(c.key) &&
+    !deps.db.prepare(
+      `SELECT 1 FROM observations WHERE dedupe_key=? AND julianday(ts) >= julianday(?) LIMIT 1`,
+    ).get(c.key, start),
+  );
+  candidates = candidates.slice(0, budget.maxCandidates);
+  report.collected = candidates.length;
+
+  if (deps.dryRun) return report;
+
+  // ⑤ 她的显著性判定——三个自主权之一在这里落地。程序不代替她判（27 §3.2）。
+  let verdicts: Verdict[] = [];
+  if (candidates.length && deps.judge) {
+    try {
+      const r = await deps.judge(candidates);
+      verdicts = r.verdicts;
+      report.tokenCost = r.tokens;
+      report.judged = true;
+    } catch (e) {
+      report.judgeError = String(e).slice(0, 120);
+      notes.push(`判定失败，本批 ${candidates.length} 条全部不记（宁漏不假），下场会话重试`);
+    }
+  } else if (candidates.length) {
+    notes.push("没有判定器（judge 未配置），本批全部不记");
+  }
+
+  // ⑥ 入库：只要 notable/odd；token 摊到每条（向上取整，宁可多记不可漏记账）
+  const keep = verdicts.filter((v) =>
+    (v.verdict === "notable" || v.verdict === "odd") && candidates[v.idx] && candidates[v.idx]!.evidence,
+  );
+  const per = keep.length ? Math.ceil(report.tokenCost / keep.length) : 0;
+  for (const v of keep) {
+    const c = candidates[v.idx]!;
+    deps.db.prepare(
+      `INSERT INTO observations(ts,source,summary,evidence,salience,reason,token_cost,dedupe_key,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?)`,
+    ).run(now.toISOString(), c.source, c.summary.slice(0, 200), c.evidence.slice(0, 500),
+      v.verdict, String(v.reason ?? "").slice(0, 200), per, c.key, now.toISOString());
+  }
+  report.stored = keep.length;
+
+  // ⑦ 光标、已见与配额：判定成功才推进光标（失败重试语义）；
+  //    判定过的 key 全部进当日已见清单（trivial 也算看过），顺手清掉旧日的清单；
+  //    无论记没记住，这场会话花掉一次配额。
+  if (report.judged) {
+    setMeta(deps.db, "perception_cursor_local.system", now.toISOString());
+    setMeta(deps.db, "perception_cursor_local.file", now.toISOString());
+    for (const c of candidates) seen.add(c.key);
+    setMeta(deps.db, seenKey, JSON.stringify([...seen].slice(-200)));
+    for (const k of deps.db.prepare(`SELECT key FROM meta WHERE key LIKE 'perception_seen_%'`).all() as Array<{ key: string }>) {
+      if (k.key !== seenKey) deps.db.prepare(`DELETE FROM meta WHERE key=?`).run(k.key); // 只留今日，清单不做跨日记忆
+    }
+  }
+  setMeta(deps.db, countKey, String(used + 1));
+
+  // ⑧ 回执：跑完必须被看见（25 §4 的通道，感知会话是它的第二个客户）
+  const storedLines = keep.map((v) => {
+    const c = candidates[v.idx]!;
+    return `· [${v.verdict}] ${c.summary} —— ${String(v.reason ?? "").slice(0, 80)}`;
+  });
+  const bySource = ["local.system", "local.file", "local.schedule"]
+    .map((s) => `${s} ${candidates.filter((c) => c.source === s).length} 条`).join(" · ");
+  const receipt = pushReceipt(deps.home, {
+    kind: "perception",
+    ok: !report.judgeError,
+    title: report.stored
+      ? `自己看了一眼，记下 ${report.stored} 条`
+      : candidates.length ? "自己看了一眼，没什么值得记的" : "自己看了一眼，没看到新东西",
+    body: [
+      `看到：${bySource}`,
+      ...(storedLines.length ? ["记下：", ...storedLines] : []),
+      ...(notes.length ? ["备注：", ...notes.map((n) => `· ${n}`)] : []),
+      `token：约 ${report.tokenCost}`,
+    ].join("\n"),
+    source: "perception:sample",
+  }, now);
+  report.receiptId = receipt.id;
+  return report;
+}
+
+// ─── 判定器（LLM 版，CLI 注入用；测试注入假 judge）────────────────────────────────
+
+/** 解析判定输出：剥围栏、截 [..]、逐条校验。解析不出就抛（E_PERCEIVE_PARSE） */
+export function parseVerdicts(raw: string, expect: number): Verdict[] {
+  const s = raw.replace(/```(?:json)?/g, "");
+  const a = s.indexOf("[");
+  const b = s.lastIndexOf("]");
+  if (a < 0 || b <= a) throw new Error("E_PERCEIVE_PARSE: 判定输出里没有 JSON 数组");
+  let arr: unknown;
+  try { arr = JSON.parse(s.slice(a, b + 1)); } catch { throw new Error("E_PERCEIVE_PARSE: JSON 解析失败"); }
+  if (!Array.isArray(arr)) throw new Error("E_PERCEIVE_PARSE: 判定输出不是数组");
+  const out: Verdict[] = [];
+  for (const v of arr as Array<Record<string, unknown>>) {
+    const idx = Number(v.idx);
+    const verdict = String(v.verdict ?? "");
+    if (!Number.isInteger(idx) || idx < 0 || idx >= expect) continue;
+    if (verdict !== "notable" && verdict !== "trivial" && verdict !== "odd") continue;
+    out.push({ idx, verdict, reason: String(v.reason ?? "").slice(0, 200) });
+  }
+  return out;
+}
+
+/** 真·判定器：走 express 通道（与 beat 的 draft 同一管线），usage 全记账 */
+export function buildJudge(deps: {
+  db: DatabaseSync;
+  roles: unknown;
+  apiKeys: Record<string, string>;
+}): Judge {
+  return async (candidates) => {
+    const lines = candidates
+      .map((c, i) => `${i}. [${c.source}] ${c.summary}\n   证据：${c.evidence}`)
+      .join("\n");
+    const prompt = [
+      "你是长期驻留在这台机器上的角色。下面是你这次醒来看到的本地动静（系统事件 / 工作区文件 / 日程记忆）。",
+      "逐条判断它值不值得进入你的经历：",
+      "  notable = 与主人的生活、承诺、项目相关，或你好奇想再看的；",
+      "  odd     = 时间或内容反常、可疑的；",
+      "  trivial = 例行变化（日志增长、缓存、日常杂音），不值一提。",
+      "只输出 JSON 数组（一条都不能少，idx 对应编号），不要任何别的文字：",
+      '[{"idx":0,"verdict":"notable","reason":"一句中文理由"},...]',
+      "",
+      lines,
+    ].join("\n");
+    let out = "";
+    let tokens = 0;
+    const bt = createChatTransport(routerFrom(deps.roles as never), {
+      apiKeys: deps.apiKeys,
+      onUsage: (u) => {
+        tokens += u.inTokens + u.outTokens;
+        try {
+          record(deps.db, {
+            ts: new Date().toISOString(), role: u.role, provider: u.provider, model: u.model,
+            inTokens: u.inTokens, cachedTokens: u.cachedTokens ?? 0, outTokens: u.outTokens,
+            usd: +estimateCost(u.provider, u.model, { inTokens: u.inTokens, cachedTokens: u.cachedTokens, outTokens: u.outTokens }).toFixed(6),
+          });
+        } catch { /* 记账失败不炸判定 */ }
+      },
+    });
+    for await (const ev of bt.chat("express", [{ role: "user", content: prompt }], { containsMemory: false, purpose: "perceive-judge", maxTokens: 900 })) {
+      if (ev.type === "delta") out += ev.text;
+    }
+    return { verdicts: parseVerdicts(out, candidates.length), tokens };
+  };
+}

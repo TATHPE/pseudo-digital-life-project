@@ -1,0 +1,185 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openDb } from "../src/db.ts";
+import { runSample, parseVerdicts, type Candidate, type Verdict } from "../src/perception.ts";
+import { listReceipts } from "../src/notify.ts";
+
+// 感知层 P0（design/27，SEAM-09）的三条纪律逐条盯住：
+//  ① 判定失败/缺判定器 → 不入库（宁漏不假）且不推进光标（下场重试）
+//  ② trivial 不占表；无证据链不入库
+//  ③ 每场会话必有回执；token_cost 有账
+
+/** 临时环境：dataRoot/home 布局与真实一致（home 是 dataRoot 下的 data/） */
+function mk(now: Date) {
+  const root = mkdtempSync(join(tmpdir(), "jj-perc-"));
+  const home = join(root, "data");
+  mkdirSync(home, { recursive: true });
+  const d = openDb(join(home, "memory.db"));
+  // 在 dataRoot 放一个「一小时前动了」的文件（mtime 受控，不依赖真实时钟）
+  const f = join(root, "手记.md");
+  writeFileSync(f, "随便写点什么");
+  utimesSync(f, now, new Date(now.getTime() - 3600_000));
+  // outages：一场一小时前的重启
+  d.db.prepare(
+    `INSERT INTO outages(from_ts,to_ts,kind,est_error_s,created_at) VALUES(?,?,?,?,?)`,
+  ).run(
+    new Date(now.getTime() - 3900_000).toISOString(),
+    new Date(now.getTime() - 3600_000).toISOString(),
+    "restart", 60, new Date(now.getTime() - 3500_000).toISOString(),
+  );
+  // memories：一条今天到期的承诺
+  const ts = now.toISOString();
+  d.db.prepare(
+    `INSERT INTO memories(layer,kind,text,importance,valid_to,created_at,updated_at,last_decay_at,status)
+     VALUES('contract','promise','下个月陪我复诊',4,?,?,?,?,'active')`,
+  ).run(ts, ts, ts, ts);
+  return { root, home, dataRoot: root, d };
+}
+
+/** 固定 judge：按给定判定回，token 数可指定 */
+const fakeJudge = (verdicts: Verdict[], tokens = 300) =>
+  async (cs: Candidate[]) => ({ verdicts: verdicts.filter((v) => v.idx >= 0 && v.idx < cs.length), tokens });
+
+/** 2026-06-15 上午十点（本地时间），避开静音窗 */
+const T0 = new Date(2026, 5, 15, 10, 0, 0);
+
+test("三源采集 → 她判定 → notable/odd 入库，trivial 不占表", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  // 三个源各至少 1 条候选；idx 0=outages、1=file、2=promise（采集顺序 system→file→schedule）
+  const r = await runSample({
+    db: d.db, home, dataRoot, now: T0,
+    judge: fakeJudge([
+      { idx: 0, verdict: "odd", reason: "机器一小时前重启过，主人没提过这事" },
+      { idx: 1, verdict: "trivial", reason: "笔记例行更新" },
+      { idx: 2, verdict: "notable", reason: "承诺到日子了，跟主人有关" },
+    ]),
+  });
+  assert.equal(r.skipped, undefined, "上午十点不该被任何门拦下");
+  assert.ok(r.collected >= 3, `三源都要有产出（实际 ${r.collected}）`);
+  assert.equal(r.judged, true);
+  assert.equal(r.stored, 2, "trivial 不入库，只有 notable/odd 落表");
+  assert.ok(r.tokenCost > 0, "token 要有账");
+
+  const rows = d.db.prepare(`SELECT source,salience,token_cost,dedupe_key FROM observations ORDER BY id`)
+    .all() as Array<{ source: string; salience: string; token_cost: number }>;
+  assert.deepEqual(rows.map((x) => x.salience), ["odd", "notable"]);
+  assert.ok(rows[0]!.token_cost > 0, "token_cost 摊到每条");
+  // 回执：kind=perception，落盘
+  const rc = listReceipts(home, { limit: 5 });
+  assert.equal(rc.length, 1);
+  assert.equal(rc[0]!.kind, "perception");
+  assert.ok(rc[0]!.title.includes("记下 2 条"));
+});
+
+test("判定失败 → 整批不入库、光标不推进；下场会话原样重试", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  const boom = async () => { throw new Error("模型超时"); };
+  const r1 = await runSample({ db: d.db, home, dataRoot, now: T0, judge: boom });
+  assert.equal(r1.stored, 0, "宁漏不假：判定失败一条都不入库");
+  assert.equal(r1.judged, false);
+  assert.ok(r1.judgeError);
+  const count1 = (d.db.prepare(`SELECT count(*) c FROM observations`).get() as { c: number }).c;
+  assert.equal(count1, 0);
+  const cursor = d.db.prepare(`SELECT value FROM meta WHERE key='perception_cursor_local.system'`).get();
+  assert.equal(cursor, undefined, "判定失败不推进光标（重试语义）");
+
+  // 五分钟后再来一场，judge 正常了——同批候选必须还在
+  const t1 = new Date(T0.getTime() + 5 * 60_000);
+  const r2 = await runSample({
+    db: d.db, home, dataRoot, now: t1,
+    judge: fakeJudge([{ idx: 0, verdict: "notable", reason: "补记：刚才重启过" }], 200),
+  });
+  assert.ok(r2.collected >= 3, "光标没推进，上场的候选还在");
+  assert.equal(r2.stored >= 1, true, "重试成功要能入库");
+});
+
+test("没有判定器 → 一律不记（配置缺失不算错，但不许假装看过）", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  const r = await runSample({ db: d.db, home, dataRoot, now: T0 });
+  assert.equal(r.judged, false);
+  assert.equal(r.stored, 0);
+  assert.ok(r.notes.some((n) => n.includes("没有判定器")));
+});
+
+test("当日去重：判定成功后，同一条东西今天不再打扰她", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  await runSample({
+    db: d.db, home, dataRoot, now: T0,
+    judge: fakeJudge([{ idx: 0, verdict: "notable", reason: "重启了" }]),
+  });
+  // 同一天再来一场：光标推进 + 当日去重 → 不该再有候选
+  const t1 = new Date(T0.getTime() + 30 * 60_000);
+  const r2 = await runSample({
+    db: d.db, home, dataRoot, now: t1,
+    judge: fakeJudge([{ idx: 0, verdict: "notable", reason: "不该出现" }]),
+  });
+  assert.equal(r2.collected, 0, "同一天内同样的动静只看一次");
+  assert.equal(r2.stored, 0);
+});
+
+test("预算门：当日场次用完就不再采样", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  const j = fakeJudge([{ idx: 0, verdict: "trivial", reason: "—" }]);
+  const r1 = await runSample({ db: d.db, home, dataRoot, now: T0, judge: j, budget: { maxPerDay: 1 } });
+  assert.equal(r1.skipped, undefined);
+  const r2 = await runSample({ db: d.db, home, dataRoot, now: new Date(T0.getTime() + 3600_000), judge: j, budget: { maxPerDay: 1 } });
+  assert.equal(r2.skipped, "budget", "第二场必须被预算拦下");
+});
+
+test("静音门：凌晨不看（跟 beat 同作息）", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  const smallHours = new Date(2026, 5, 15, 2, 0, 0);
+  const r = await runSample({ db: d.db, home, dataRoot, now: smallHours, judge: fakeJudge([]) });
+  assert.equal(r.skipped, "quiet");
+  assert.equal(r.collected, 0);
+});
+
+test("dryRun：只采集预览——不判定、不入库、不计数、不推进光标", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  const r = await runSample({ db: d.db, home, dataRoot, now: T0, dryRun: true });
+  assert.ok(r.collected >= 3, "dryRun 要能看见候选");
+  assert.equal(r.stored, 0);
+  assert.equal(r.judged, false);
+  assert.equal((d.db.prepare(`SELECT count(*) c FROM observations`).get() as { c: number }).c, 0);
+  assert.equal(listReceipts(home, { limit: 10 }).length, 0, "预览不写回执");
+  const cursor = d.db.prepare(`SELECT value FROM meta WHERE key='perception_cursor_local.system'`).get();
+  assert.equal(cursor, undefined, "dryRun 不推进光标");
+  // 且 dryRun 不烧预算：真跑一场不该被 budget 拦
+  const r2 = await runSample({
+    db: d.db, home, dataRoot, now: T0, dryRun: false,
+    judge: fakeJudge([{ idx: 0, verdict: "notable", reason: "现在才是真跑" }]),
+    budget: { maxPerDay: 1 },
+  });
+  assert.equal(r2.skipped, undefined);
+});
+
+test("parseVerdicts：围栏、脏文本、越界 idx、非法 verdict 都能容", () => {
+  const ok = parseVerdicts('```json\n[{"idx":0,"verdict":"notable","reason":"相关"},\n{"idx":1,"verdict":"trivial","reason":"例行"}]\n```', 2);
+  assert.equal(ok.length, 2);
+  // 前后带解释文字
+  const dirty = parseVerdicts('好的，结果如下：[{"idx":0,"verdict":"odd","reason":"反常"}] 以上。', 1);
+  assert.equal(dirty.length, 1);
+  assert.equal(dirty[0]!.verdict, "odd");
+  // 越界与非法值丢弃
+  const junk = parseVerdicts('[{"idx":7,"verdict":"notable","reason":"越界"},{"idx":0,"verdict":"maybe","reason":"非法"},{"idx":1,"verdict":"notable","reason":"合法"}]', 2);
+  assert.equal(junk.length, 1);
+  assert.equal(junk[0]!.idx, 1);
+  // 完全没有数组 → 抛（判定失败路径）
+  assert.throws(() => parseVerdicts("模型罢工了", 2), /E_PERCEIVE_PARSE/);
+  assert.throws(() => parseVerdicts("[{broken", 2), /E_PERCEIVE_PARSE/);
+});
+
+test("无证据链的候选不落表（宁可漏记，不可假记）", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  // 手工塞一条没有 evidence 的候选路径：直接验 runSample 的入库防御面
+  // ——正常采集不会产空 evidence，这里模拟判定器返回带 idx 但候选已被裁剪的错位场景
+  const j = async (cs: Candidate[]): Promise<{ verdicts: Verdict[]; tokens: number }> => {
+    // 假装判定器给了越界的 idx（已被 filter 挡）
+    return { verdicts: [{ idx: cs.length, verdict: "notable", reason: "越界" }], tokens: 10 };
+  };
+  const r = await runSample({ db: d.db, home, dataRoot, now: T0, judge: j });
+  assert.equal(r.stored, 0, "越界 idx 不允许入库");
+});

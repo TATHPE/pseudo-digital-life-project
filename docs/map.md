@@ -8,10 +8,10 @@
 
 | 项 | 数量 |
 |---|---|
-| 源文件（src/**/*.ts） | 138 |
-| 错误码 E_* | 283 |
+| 源文件（src/**/*.ts） | 139 |
+| 错误码 E_* | 284 |
 | verbs | 33 |
-| CLI 子命令 | 42 |
+| CLI 子命令 | 43 |
 
 ## 错误码 E_*
 
@@ -205,6 +205,7 @@
 | `E_PENDING_EXPIRED` | `src/web/routes/control.ts` |
 | `E_PENDING_ID` | `src/confirm.ts` |
 | `E_PENDING_NOT_FOUND` | `src/confirm.ts` `src/web/routes/control.ts` |
+| `E_PERCEIVE_PARSE` | `src/perception.ts` |
 | `E_PERSONA_FILE` | `src/persona.ts` |
 | `E_PERSONA_TOO_BIG` | `src/persona.ts` |
 | `E_POLICY_CORRUPT` | `src/startupcheck.ts` |
@@ -341,7 +342,7 @@
 
 ## CLI 子命令
 
-`migrate` · `remember` · `search` · `verify` · `outage` · `serve` · `config` · `models` · `links` · `threads` · `proposal` · `grant` · `standing` · `persona` · `setup` · `capabilities` · `doctor` · `reembed` · `auth` · `usage` · `test` · `night` · `shell` · `ingest` · `docs` · `forget-doc` · `export` · `verify-export` · `import` · `smoke-tools` · `templates` · `redteam` · `verb` · `beat` · `eval` · `decay` · `bench` · `profile` · `bridge` · `task` · `wsl` · `tts`
+`migrate` · `remember` · `search` · `verify` · `outage` · `serve` · `config` · `models` · `links` · `threads` · `proposal` · `grant` · `standing` · `persona` · `setup` · `capabilities` · `doctor` · `reembed` · `auth` · `usage` · `test` · `night` · `shell` · `ingest` · `docs` · `forget-doc` · `export` · `verify-export` · `import` · `smoke-tools` · `templates` · `redteam` · `verb` · `beat` · `eval` · `decay` · `bench` · `profile` · `bridge` · `task` · `wsl` · `tts` · `perceive`
 
 ## 源文件
 
@@ -421,6 +422,7 @@
 | `src/overview.ts` | 状态总览（阶段 1 数据层 + 阶段 2 开关 + 阶段 3 存储下钻，2026-11-15）： |
 | `src/pal.ts` | 陪伴形象与背景（2026-11-13）：内置 + 用户自定义，设置页里点一下就换。 |
 | `src/pathsafe.ts` | 路径安全与项目根（叶子模块，2026-11-09 从 verbs.ts / project.ts 抽出）。 |
+| `src/perception.ts` | 感知层（design/27）：无人时段的采样会话——S1 本地源采集 → 她的显著性判定 → observations 入库 → 回执。 |
 | `src/permcheck.ts` | 权限自查（docs/ops/22 §0.4「权限自查」）：回答「**这个能力现在为什么不能用**」。 |
 | `src/persona.ts` | import { readFileSync, mkdirSync, existsSync, readdirSync } from "node |
 | `src/plugins.ts` | 扩展（MCP / 技能 / 市场浏览）。 |
@@ -438,7 +440,7 @@
 | `src/release.ts` | 发布与更新：版本真源、发布清单、产物校验（2026-11-14 P2 产品化）。 |
 | `src/rerank.ts` | 选择性重排（2026-11-05，docs/ops/24 的标准：R@1 和 abstain **同时**变好才落地）。 |
 | `src/retrieve.ts` | 两阶段检索（02 §7.1 实测修订 / 12 §9.1） |
-| `src/schema.ts` | M0 schema（02 §4 + 18 §1 的 outage/审计） */ |
+| `src/schema.ts` | M0 schema（02 §4 + 18 §1 的 outage/审计）。13 起：感知层 observations（design/27 § |
 | `src/selfupdate.ts` | 自我更新三件套（2026-11-03）。按 `docs/runtime/18 §4.3` 的流程，落到我们能实现的那部分： |
 | `src/sessions.ts` | 会话对象（2026-11-05）：把「一串消息」变成「一次可指认的对话」。 |
 | `src/setup.ts` | 首次配置事务（H-4）。 |
