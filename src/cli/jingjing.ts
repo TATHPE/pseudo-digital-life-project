@@ -1762,7 +1762,9 @@ ${r.pass}/${r.total} 拦截/放行符合预期`);
       const store = createSecretStore(join(HOME, "secrets"));
       const keys: Record<string, string> = {};
       for (const p of ["deepseek", "anthropic", "openai"] as Provider[]) { const k = store.get(p); if (k) keys[p] = k; }
-      const dry = rest.includes("--dry");
+      // --dry / --dry-run 同义（2026-11-21 病史：只认 --dry 时，--dry-run 静默全跑——
+      // 数组 includes 是元素级精确匹配，不是子串；误跑一场真判定 + 烧配额 + 写回执）
+      const dry = rest.includes("--dry") || rest.includes("--dry-run");
       const judge = dry ? undefined : buildJudge({ db: d.db, roles: cfg.roles, apiKeys: keys });
       // S2 感官：领地名读 config（默认 Ubuntu）；源清单 config 覆盖，缺省 HN 一个。
       const fc = readFileConfig(HOME);
