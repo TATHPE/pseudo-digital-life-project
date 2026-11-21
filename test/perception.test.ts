@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDb } from "../src/db.ts";
+import { openDb, setMeta } from "../src/db.ts";
+import { localDay } from "../src/localday.ts";
 import { runSample, parseVerdicts, type Candidate, type Verdict } from "../src/perception.ts";
 import { listReceipts } from "../src/notify.ts";
 
@@ -129,12 +130,32 @@ test("预算门：当日场次用完就不再采样", async () => {
   assert.equal(r2.skipped, "budget", "第二场必须被预算拦下");
 });
 
-test("静音门：凌晨不看（跟 beat 同作息）", async () => {
+test("作息门：夜里不看（感知专属窗 08:00–22:00，比 beat 更严）", async () => {
   const { home, dataRoot, d } = mk(T0);
   const smallHours = new Date(2026, 5, 15, 2, 0, 0);
   const r = await runSample({ db: d.db, home, dataRoot, now: smallHours, judge: fakeJudge([]) });
   assert.equal(r.skipped, "quiet");
   assert.equal(r.collected, 0);
+  // 22:30：beat 的说话作息（23:30 起）还醒着，但感知窗已经关了——两扇门各管各的
+  const lateEvening = new Date(2026, 5, 15, 22, 30, 0);
+  const r2 = await runSample({ db: d.db, home, dataRoot, now: lateEvening, judge: fakeJudge([]) });
+  assert.equal(r2.skipped, "quiet", "22 点后不该再看世界");
+});
+
+test("token 预算门：当日判定 token 累计超限 → 停采（27 §9 冻结点 3）", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  // 预置「今天已烧 3000」（模拟此前会话花掉的一半额度）
+  setMeta(d.db, `perception_tokens_${localDay(T0)}`, "3000");
+  const j = async (cs: Candidate[]) => ({
+    verdicts: cs.map((_, i): Verdict => ({ idx: i, verdict: "trivial", reason: "普通" })),
+    tokens: 3000,
+  });
+  const r1 = await runSample({ db: d.db, home, dataRoot, now: T0, judge: j, budget: { maxTokensPerDay: 5000 } });
+  assert.equal(r1.skipped, undefined, "场前累计 3000 未到 5000，第一场放行");
+  assert.equal(r1.tokenCost, 3000);
+  const r2 = await runSample({ db: d.db, home, dataRoot, now: new Date(T0.getTime() + 3600_000), judge: j, budget: { maxTokensPerDay: 5000 } });
+  assert.equal(r2.skipped, "budget", "累计 6000 ≥ 5000，第二场必须被 token 门拦下");
+  assert.equal(r2.collected, 0);
 });
 
 test("dryRun：只采集预览——不判定、不入库、不计数、不推进光标", async () => {

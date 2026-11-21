@@ -25,7 +25,6 @@ import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { meta, setMeta } from "./db.ts";
 import { pushReceipt } from "./notify.ts";
-import { inQuietHours, DEFAULT_PROFILE } from "./heartbeat.ts";
 import { dayRange, record, estimateCost } from "./budget.ts";
 import { localDay } from "./localday.ts";
 import { createChatTransport, routerFrom } from "./transport.ts";
@@ -45,12 +44,18 @@ export interface Verdict {
 }
 
 export interface SampleBudget {
-  /** 当日采样会话上限（默认 2：一次上午一次下午，夜里静音） */
+  /** 当日采样会话上限（27 §9 冻结点 3，2026-11-21 用户拍板：5 场） */
   maxPerDay: number;
   /** 单场喂给判定器的候选上限 */
   maxCandidates: number;
+  /** 当日判定 token 上限（27 §9 冻结点 3：5000——实测单场 ~500，10 倍余量） */
+  maxTokensPerDay: number;
 }
-export const DEFAULT_BUDGET: SampleBudget = { maxPerDay: 2, maxCandidates: 12 };
+export const DEFAULT_BUDGET: SampleBudget = { maxPerDay: 5, maxCandidates: 12, maxTokensPerDay: 5000 };
+
+/** 她看世界的作息（27 §9 冻结点 3：08:00–22:00）。比 beat 说话作息（23:30–08:00）更严：
+ *  夜里不说话，也不看——感知窗口和说话窗口是两件事，各管各的。 */
+const PERCEPTION_WINDOW = { startMin: 8 * 60, endMin: 22 * 60 };
 
 /** 判定器：把候选交给模型，回来的是逐条判定 + 本次 token 消耗（全记账） */
 export type Judge = (candidates: Candidate[]) => Promise<{ verdicts: Verdict[]; tokens: number }>;
@@ -182,15 +187,18 @@ export async function runSample(deps: SampleDeps): Promise<SampleReport> {
   const notes: string[] = [];
   const report: SampleReport = { ok: true, collected: 0, stored: 0, tokenCost: 0, judged: false, notes };
 
-  // ① 静音门：跟 beat 同作息（23:30–08:00）。夜里不看，也没有值得她醒的事。
-  if (inQuietHours(now.getHours() * 60 + now.getMinutes(), DEFAULT_PROFILE)) {
+  // ① 作息门：感知专属窗口 08:00–22:00（27 §9 冻结点 3）。夜里不看，也没有值得她醒的事。
+  const minuteOfDay = now.getHours() * 60 + now.getMinutes();
+  if (minuteOfDay < PERCEPTION_WINDOW.startMin || minuteOfDay >= PERCEPTION_WINDOW.endMin) {
     return { ...report, ok: false, skipped: "quiet" };
   }
-  // ② 预算门：当日会话次数。dryRun 不计数（预览不该花掉真实配额）。
+  // ② 预算门：当日会话次数 + 当日判定 token。dryRun 不计数（预览不该花掉真实配额）。
   const day = localDay(now);
   const countKey = `perception_sessions_${day}`;
+  const tokensKey = `perception_tokens_${day}`;
   const used = Number(meta(deps.db, countKey) ?? "0");
-  if (!deps.dryRun && used >= budget.maxPerDay) {
+  const tokensUsed = Number(meta(deps.db, tokensKey) ?? "0");
+  if (!deps.dryRun && (used >= budget.maxPerDay || tokensUsed >= budget.maxTokensPerDay)) {
     return { ...report, ok: false, skipped: "budget" };
   }
 
@@ -276,6 +284,7 @@ export async function runSample(deps: SampleDeps): Promise<SampleReport> {
     }
   }
   setMeta(deps.db, countKey, String(used + 1));
+  setMeta(deps.db, tokensKey, String(tokensUsed + report.tokenCost)); // token 上限也按场结算（27 §8：宁可多记不可漏记账）
 
   // ⑧ 回执：跑完必须被看见（25 §4 的通道，感知会话是它的第二个客户）
   const storedLines = keep.map((v) => {
