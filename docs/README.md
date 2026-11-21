@@ -18,6 +18,6 @@
 | [ops/24-基准与口径.md](ops/24-基准与口径.md) | 15.8 KB |
 | [ops/25-常驻指令-设计记录.md](ops/25-常驻指令-设计记录.md) | 3.5 KB |
 | [runtime/26-降级与编排.md](runtime/26-降级与编排.md) | 2.4 KB |
-| [design/27-感知层.md](design/27-感知层.md) | 14.6 KB |
+| [design/27-感知层.md](design/27-感知层.md) | 15.7 KB |
 
 共 14 个文件。
