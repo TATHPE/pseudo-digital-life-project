@@ -3103,12 +3103,17 @@
       if (!list.length) return empty('今天没有要抽检的关联。');
       return list.map(function(x){
         var key = x.src_id + '|' + x.dst_id + '|' + String(x.rel || '');
+        // 矛盾没有「对/不对」：只有哪条为准。判完要落库（另一条归档），否则两条都还会被召回
+        var act = x.rel === 'contradicts'
+          ? ('<button class="nb-btn" data-rev="' + esc(key) + '" data-keep="' + x.src_id + '">左边对</button>' +
+             '<button class="nb-btn" data-rev="' + esc(key) + '" data-keep="' + x.dst_id + '">右边对</button>' +
+             '<button class="nb-btn danger" data-rev="' + esc(key) + '" data-okv="0">都留着，剪断</button>')
+          : ('<button class="nb-btn" data-rev="' + esc(key) + '" data-okv="1">对</button>' +
+             '<button class="nb-btn danger" data-rev="' + esc(key) + '" data-okv="0">不对，剪断</button>');
         return '<div class="nb-runrow" style="grid-template-columns:1fr auto">' +
           '<span class="v">' + esc(cut(x.a_text, 44)) + ' ↔ ' + esc(cut(x.b_text, 44)) + '</span>' +
           '<span class="m">' + esc(x.rel) + ' · ' + Number(x.weight || 0).toFixed(2) + '</span></div>' +
-          '<div class="nb-actrow" style="margin:-4px 0 10px">' +
-          '<button class="nb-btn" data-rev="' + esc(key) + '" data-okv="1">对</button>' +
-          '<button class="nb-btn danger" data-rev="' + esc(key) + '" data-okv="0">不对，剪断</button></div>';
+          '<div class="nb-actrow" style="margin:-4px 0 10px">' + act + '</div>';
       }).join('');
     }
 
@@ -3166,8 +3171,15 @@
         b.onclick = function(){
           var parts = b.getAttribute('data-rev').split('|');
           var ok = b.getAttribute('data-okv') === '1';
-          jpost('/api/surface/review', { src_id: Number(parts[0]), dst_id: Number(parts[1]), rel: parts[2], ok: ok })
-            .then(function(){ tick(ok ? '记下了' : '已剪断这条关联'); paint(); })
+          var keep = b.getAttribute('data-keep');
+          var payload = { src_id: Number(parts[0]), dst_id: Number(parts[1]), rel: parts[2] };
+          if (keep) payload.keep_id = Number(keep); else payload.ok = ok;
+          jpost('/api/surface/review', payload)
+            .then(function(d){
+              if (keep) tick(d && d.ok ? '已按你判的归档另一条' : '没判成：' + ((d && (d.code || d.error)) || ''));
+              else tick(ok ? '记下了' : '已剪断这条关联');
+              paint();
+            })
             .catch(function(e){ tick('没记成：' + e.message); });
         };
       });

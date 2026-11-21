@@ -18,6 +18,7 @@ import { createStore, fingerprint, type Provider } from "../auth.ts";
 import { record, checkBudget, estimateCost, spentToday } from "../budget.ts";
 import { localDay } from "../localday.ts";
 import { listLinks, cutLink } from "../links.ts";
+import { resolveConflict } from "../conflicts.ts";
 import { listProposals, getProposal, setProposalStatus } from "../proposals.ts";
 import { openThreads, closeThread } from "../threads.ts";
 import { openGrant, listGrants, revokeGrant } from "../grant.ts";
@@ -1075,6 +1076,30 @@ async function main(): Promise<void> {
           console.log(`    ${r.a_text.slice(0, 40)}  ／  ${r.b_text.slice(0, 40)}`);
         });
         console.log(String.fromCharCode(10) + "拆掉哪根：jingjing links cut L<n>");
+        console.log("判谁为准：jingjing links resolve L<n> a|b [理由]（只对 contradicts 有意义）");
+        return;
+      }
+      if (op === "resolve") {
+        // 矛盾的裁决**必须落库**：只 cutLink 的话两条记忆都还在，下轮照样召回。
+        const arg = String(rest[1] ?? "").trim();
+        const idx = Number(arg.replace(/^L/i, ""));
+        const side = String(rest[2] ?? "").trim().toLowerCase();
+        if (!Number.isFinite(idx) || idx < 1 || !["a", "b"].includes(side)) {
+          console.error("用法: jingjing links resolve L<编号> a|b [理由]（a=左边的 #id，b=右边的 #id）");
+          process.exitCode = 2; return;
+        }
+        const rows = listLinks(d.db, now, idx);
+        const t = rows[idx - 1];
+        if (!t) { console.error("E_NO_LINK: 没有这个编号（先跑 jingjing links 看当前列表）"); process.exitCode = 1; return; }
+        if (t.rel !== "contradicts") {
+          console.error("E_NOT_CONFLICT: 这根线不是矛盾（" + t.rel + "），没有「谁对谁错」可判；要拆用 links cut");
+          process.exitCode = 1; return;
+        }
+        const keepId = side === "a" ? t.src_id : t.dst_id;
+        const dropId = side === "a" ? t.dst_id : t.src_id;
+        const r = resolveConflict(d.db, { keepId, dropId, why: rest.slice(3).join(" ") || undefined }, now);
+        console.log(JSON.stringify(r, null, 2));
+        if (!r.ok) process.exitCode = 1;
         return;
       }
       if (op === "cut") {
@@ -1088,7 +1113,7 @@ async function main(): Promise<void> {
         console.log(JSON.stringify({ ok: true, cut: key, note: "作废写止期 + 进黑名单，夜间不会再自动接回" }, null, 2));
         return;
       }
-      console.error("用法: jingjing links [list [n] | cut L<n>]");
+      console.error("用法: jingjing links [list [n] | cut L<n> | resolve L<n> a|b [理由]]");
       process.exitCode = 2;
       return;
     }

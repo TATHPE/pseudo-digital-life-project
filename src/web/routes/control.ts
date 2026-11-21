@@ -19,6 +19,7 @@ import { listStanding, disableStanding } from "../../standing.ts";
 import { openThreads, closeThread } from "../../threads.ts";
 import { reviewQueue, noteReviewed } from "../../surface.ts";
 import { cutLink, linkKey } from "../../links.ts";
+import { resolveConflict } from "../../conflicts.ts";
 import { listPending, getPending, updatePending } from "../../confirm.ts";
 import { execute } from "../../execute.ts";
 import { appendEvent, newEventId } from "../../journal.ts";
@@ -320,10 +321,21 @@ export async function handleControl(ctx: ControlCtx): Promise<boolean> {
       }
       if (req.method === "POST" && url.pathname === "/api/surface/review") {
         const g = writeGuarded(req); if (!g.ok) { json(res, 403, { error: g.reason }); return true; }
-        const body = await readJson(req) as { src_id?: number; dst_id?: number; rel?: string; ok?: boolean };
+        const body = await readJson(req) as { src_id?: number; dst_id?: number; rel?: string; ok?: boolean; keep_id?: number };
         if (!body.src_id || !body.dst_id || !body.rel) { json(res, 400, { error: "E_BAD_LINK" }); return true; }
         const key = linkKey(body.src_id, body.dst_id, body.rel);
         noteReviewed(deps.db, now(), key);
+        // 人判了「哪条为准」：落库（归档另一条），不是只拆线
+        if (body.rel === "contradicts" && body.keep_id != null) {
+          const keepId = Number(body.keep_id);
+          if (keepId !== body.src_id && keepId !== body.dst_id) {
+            json(res, 400, { error: "E_KEEP_NOT_IN_LINK" }); return true;
+          }
+          const dropId = keepId === body.src_id ? body.dst_id : body.src_id;
+          const r = resolveConflict(deps.db, { keepId, dropId, why: "面板抽检人判" }, now());
+          json(res, r.ok ? 200 : 409, { ...r, key });
+          return true;
+        }
         if (body.ok === false) {
           cutLink(deps.db, { src_id: body.src_id, dst_id: body.dst_id, rel: body.rel }, now());
         }

@@ -8,8 +8,8 @@
 
 | 项 | 数量 |
 |---|---|
-| 源文件（src/**/*.ts） | 141 |
-| 错误码 E_* | 284 |
+| 源文件（src/**/*.ts） | 142 |
+| 错误码 E_* | 288 |
 | verbs | 33 |
 | CLI 子命令 | 43 |
 
@@ -22,7 +22,7 @@
 | `E_AGENDA_EMPTY` | `src/agenda.ts` |
 | `E_AGENDA_FULL` | `src/agenda.ts` |
 | `E_AGENDA_NO_SOURCE` | `src/agenda.ts` |
-| `E_ALREADY` | `src/profile.ts` |
+| `E_ALREADY` | `src/conflicts.ts` `src/profile.ts` |
 | `E_BACKUP_FAILED` | `src/web/routes/config.ts` |
 | `E_BAD_ACTION` | `src/web/routes/config.ts` `src/web/routes/control.ts` `src/web/routes/setup.ts` |
 | `E_BAD_ARG` | `src/plugins.ts` |
@@ -119,6 +119,7 @@
 | `E_INTERP_UNGROUNDED` | `src/interpretnight.ts` |
 | `E_IS_DIR` | `src/verbs.ts` |
 | `E_JSON` | `src/web/routes/memory.ts` |
+| `E_KEEP_NOT_IN_LINK` | `src/web/routes/control.ts` |
 | `E_MARKET_HTTP` | `src/plugins.ts` |
 | `E_MARKET_PARSE` | `src/plugins.ts` |
 | `E_MARKET_SCHEMA` | `src/plugins.ts` |
@@ -187,10 +188,11 @@
 | `E_NO_WHERE_FILE` | `src/datadir.ts` |
 | `E_NOT_A_REPO` | `src/gitview.ts` |
 | `E_NOT_ABS` | `src/datadir.ts` |
+| `E_NOT_CONFLICT` | `src/cli/jingjing.ts` |
 | `E_NOT_DELETED` | `src/web/routes/memory.ts` |
 | `E_NOT_DIR` | `src/project.ts` |
 | `E_NOT_FILE` | `src/project.ts` |
-| `E_NOT_FOUND` | `src/agentguard.ts` `src/pathsafe.ts` `src/plugins.ts` `src/selfupdate.ts` `src/verbs.ts` `src/web/routes/memory.ts` `src/web/server.ts` |
+| `E_NOT_FOUND` | `src/agentguard.ts` `src/conflicts.ts` `src/pathsafe.ts` `src/plugins.ts` `src/selfupdate.ts` `src/verbs.ts` `src/web/routes/memory.ts` `src/web/server.ts` |
 | `E_NOT_ZIP` | `src/pal.ts` `src/web/server.ts` |
 | `E_NOTHING_TO_DO` | `src/web/routes/config.ts` |
 | `E_NOTHING_TO_UNDO` | `src/web/server.ts` |
@@ -234,6 +236,7 @@
 | `E_RERANK_PARSE` | `src/rerank.ts` |
 | `E_ROLE_MISSING` | `src/provider.ts` |
 | `E_ROOT_DIR` | `src/datadir.ts` |
+| `E_SAME` | `src/conflicts.ts` |
 | `E_SANDBOX_UNAVAILABLE` | `src/shell.ts` |
 | `E_SCHEMA_MISMATCH` | `src/startupcheck.ts` |
 | `E_SCREEN_CAPTURE` | `src/vision.ts` |
@@ -254,6 +257,7 @@
 | `E_SUPER_KEEP` | `src/grant.ts` `src/verbs.ts` |
 | `E_SUPER_STILL_DENY` | `src/grant.ts` |
 | `E_TAINT_CONTRACT` | `src/store.ts` |
+| `E_TAINT_DIRECTION` | `src/conflicts.ts` |
 | `E_TARGET_NOT_EMPTY` | `src/handoff.ts` |
 | `E_TASK_MODEL_HTTP_` | `src/taskrunner.ts` |
 | `E_TASK_NOT_ACTIVE` | `src/web/routes/config.ts` |
@@ -372,6 +376,7 @@
 | `src/config.ts` | 角色配置（13 §2） |
 | `src/configfile.ts` | 可持久化的配置（13 §2）：env > data/config.json > 默认值 |
 | `src/confirm.ts` | 待确认清单（04 §4.1 的"人那一侧"） |
+| `src/conflicts.ts` | 矛盾的裁决落地（2026-11-21）。 |
 | `src/cooldown.ts` | 云端失败冷却（D-2） |
 | `src/coreguard.ts` | 记忆核心的**结构性保护**（用户 2026-10-31 定的边界）： |
 | `src/datadir.ts` | 工作区域（数据放哪）：2026-11-06。 |
