@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/db.ts";
-import { remember } from "../src/store.ts";
+import { remember, patchMemoryMeta } from "../src/store.ts";
 import { addItem, openItems, closeItem, refreshFromFacts, agendaForBrief, AGENDA_CAP } from "../src/agenda.ts";
 import { writeInterpretation, listInterpretations, interpretationsForBrief } from "../src/interpret.ts";
 import { buildBrief } from "../src/brief.ts";
@@ -140,4 +140,26 @@ test("H-b 意义层：进简报时带依据 id（可查）", () => {
     agenda: [], interpretations: lines,
   } as never);
   assert.match(brief.text, /【我怎么理解你】/);
+});
+
+// ── valid_to 在 agenda 里的真实作用（不是恒真条件）──────────────────
+test("H-a 惦记：已了结的承诺不再进待办（valid_to 条件真的在过滤）", () => {
+  // ① 基线：没写止期的承诺必须进待办。
+  //    少了这一条，下面「不出现」就无法归因于 valid_to —— 也可能它本来就不收。
+  const h1 = H();
+  const d1 = openDb(join(h1, "m.db"));
+  remember(d1.db, { layer: "contract", kind: "promise", text: "下周三给你妈买蛋糕", sourceKind: "user" });
+  refreshFromFacts(d1.db, h1, new Date());
+  assert.ok(openItems(h1).some((x) => x.text.includes("买蛋糕")), "没止期的承诺必须进待办");
+
+  // ② 同一句话写上止期（= 人点了「了结了」）→ 不许再进待办
+  const h2 = H();
+  const d2 = openDb(join(h2, "m.db"));
+  const id = remember(d2.db, { layer: "contract", kind: "promise", text: "下周三给你妈买蛋糕", sourceKind: "user" });
+  patchMemoryMeta(d2.db, id, { valid_to: "2026-11-20T00:00:00.000Z" }, "test:panel", new Date());
+  refreshFromFacts(d2.db, h2, new Date());
+  assert.equal(
+    openItems(h2).filter((x) => x.text.includes("买蛋糕")).length, 0,
+    "已了结的承诺不该再被惦记（agenda ① 的 valid_to IS NULL 在起作用）",
+  );
 });

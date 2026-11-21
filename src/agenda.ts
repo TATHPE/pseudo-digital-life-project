@@ -105,6 +105,9 @@ export function refreshFromFacts(db: DatabaseSync, home: string, now = new Date(
   };
 
   // ① 未闭合的承诺
+  // `valid_to IS NULL` 不是恒真条件：被了结的承诺会写止期（threads.closeThread 人工点
+  // 「了结了」、conflicts.resolveConflict 人判取代、nightly 的 supersede 分支）。
+  // 库里 0 条有止期只说明还没人点过，不说明能删——删了会把办完的事重新变回待办。
   const promises = db.prepare(
     `SELECT id, text, created_at FROM memories
      WHERE status='active' AND layer='contract' AND kind='promise'
