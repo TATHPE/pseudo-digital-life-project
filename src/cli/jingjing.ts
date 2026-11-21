@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** jingjing CLI（M0）：migrate | remember | search | verify | outage | decay | bench */
 import { mkdirSync, appendFileSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { openDb, selfCheck, meta, setMeta } from "../db.ts";
@@ -583,6 +584,22 @@ async function main(): Promise<void> {
               (r.message ? ` → ${r.message.slice(0, 40)}` : ""));
           }).catch((e) => console.log("[beat] error", String(e).slice(0, 120)));
         }, 60_000);
+        // 常驻指令调度（D-3 修正，2026-11-21 病史）：tick 原本只等外部任务计划来调，
+        // 没人挂计划就是死单（morning-look 挂了整晚一次没跑）。挂进心跳分支：
+        // 她醒着（beat 开），到点的 standing 每 5 分钟被 tick 一轮；她睡着，世界错过就
+        // 错过——这正是她的时间感。子进程跑：tick 崩了不倒 serve，且完全复用 tick 的
+        // 授权窗口/回执/配额实现（零逻辑重复）。isDue「到点持续 due」→ 晚开机自动补跑。
+        let standingBusy = false;
+        setInterval(() => {
+          if (standingBusy) return;
+          standingBusy = true;
+          const child = spawn(process.execPath, [process.argv[1]!, "standing", "tick"], {
+            cwd: process.cwd(), env: { ...process.env, JJ_HOME: HOME }, windowsHide: true, stdio: "ignore",
+          });
+          const done = () => { standingBusy = false; };
+          child.once("exit", done);
+          child.once("error", done);
+        }, 5 * 60_000);
       }
       return;
     }
@@ -698,7 +715,8 @@ async function main(): Promise<void> {
           const w = parseWhen(o.when);
           console.log(`${o.id}  ${o.when}  ${o.template}  ${o.enabled ? "启用" : "已停用"}`);
           console.log(`    为什么：${o.because}`);
-          console.log(`    到期：${o.expiresAt.slice(0, 16)}  今天已跑 ${o.lastDay === localDay() ? 0 : (o.countToday ?? 0)} 次` +
+          // 2026-11-21 修：三元原先反了（今天跑过显示 0，没跑过显示昨天的计数）
+          console.log(`    到期：${o.expiresAt.slice(0, 16)}  今天已跑 ${o.lastDay === localDay() ? (o.countToday ?? 0) : 0} 次` +
             (o.disabledReason ? `  停用原因：${o.disabledReason}` : ""));
           void w;
         });
