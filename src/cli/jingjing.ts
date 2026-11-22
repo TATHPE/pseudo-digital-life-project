@@ -18,6 +18,7 @@ import { createStore, fingerprint, type Provider } from "../auth.ts";
 import { record, checkBudget, estimateCost, spentToday } from "../budget.ts";
 import { localDay } from "../localday.ts";
 import { listLinks, cutLink } from "../links.ts";
+import { buildRelatedLinks } from "../graphbuild.ts";
 import { resolveConflict } from "../conflicts.ts";
 import { listProposals, getProposal, setProposalStatus } from "../proposals.ts";
 import { openThreads, closeThread } from "../threads.ts";
@@ -1079,6 +1080,31 @@ async function main(): Promise<void> {
         console.log("判谁为准：jingjing links resolve L<n> a|b [理由]（只对 contradicts 有意义）");
         return;
       }
+      if (op === "build") {
+        // 给 related 补生产者（2026-11-22）：这个 rel 原来零个写入方，图一直是空的。
+        // 确定性、幂等、可 dry-run；高相似度不建边（那是 near-dup，该走 supersede 合并）。
+        const dry = rest.includes("--dry-run") || rest.includes("--dry");
+        const num = (flag: string): number | undefined => {
+          const i = rest.indexOf(flag);
+          const v = i >= 0 ? Number(rest[i + 1]) : NaN;
+          return Number.isFinite(v) ? v : undefined;
+        };
+        const r = buildRelatedLinks(d.db, {
+          dryRun: dry,
+          ...(num("--min") !== undefined ? { minCos: num("--min")! } : {}),
+          ...(num("--max") !== undefined ? { maxCos: num("--max")! } : {}),
+          ...(num("--per") !== undefined ? { perNode: num("--per")! } : {}),
+          now,
+        });
+        console.log(`扫了 ${r.nodes} 条记忆、${r.pairs} 对候选`);
+        console.log(`建 related：${r.built} 条${dry ? "（dry-run，没写）" : ""}｜太像而跳过：${r.skippedDup}｜超限额跳过：${r.skippedCap}｜黑名单拦下：${r.skippedBlocked}`);
+        for (const e of r.edges.slice(0, 10)) {
+          console.log(`  #${e.a} ←→ #${e.b}  cos ${e.cos.toFixed(3)}  字面 ${e.lit.toFixed(2)}`);
+        }
+        if (r.edges.length > 10) console.log(`  ……还有 ${r.edges.length - 10} 条`);
+        if (dry) console.log("看着可以就去掉 --dry-run 真写（幂等，重复跑不会翻倍）");
+        return;
+      }
       if (op === "resolve") {
         // 矛盾的裁决**必须落库**：只 cutLink 的话两条记忆都还在，下轮照样召回。
         const arg = String(rest[1] ?? "").trim();
@@ -1113,7 +1139,7 @@ async function main(): Promise<void> {
         console.log(JSON.stringify({ ok: true, cut: key, note: "作废写止期 + 进黑名单，夜间不会再自动接回" }, null, 2));
         return;
       }
-      console.error("用法: jingjing links [list [n] | cut L<n> | resolve L<n> a|b [理由]]");
+      console.error("用法: jingjing links [list [n] | build [--dry-run] [--min 0.75] [--max 0.92] [--per 3] | cut L<n> | resolve L<n> a|b [理由]]");
       process.exitCode = 2;
       return;
     }

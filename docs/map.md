@@ -8,7 +8,7 @@
 
 | 项 | 数量 |
 |---|---|
-| 源文件（src/**/*.ts） | 142 |
+| 源文件（src/**/*.ts） | 144 |
 | 错误码 E_* | 288 |
 | verbs | 33 |
 | CLI 子命令 | 43 |
@@ -402,6 +402,8 @@
 | `src/generation.ts` | 设定封存的**分代**（H-5）。 |
 | `src/gitview.ts` | git 校样（只读）：把"她改了什么"摊开给人看。 |
 | `src/grant.ts` | 会话式授权（K-3）：**窗口内**可以用模型给的 argv，窗口外回到 6 个模板。 |
+| `src/graph.ts` | 图记忆：PPR 多跳扩展（2026-11-22，对照 Lysmor 的 ppr_expand 实现）。 |
+| `src/graphbuild.ts` | 建 related 边（2026-11-22）。PPR 多跳的**前置条件**。 |
 | `src/handoff.ts` | 搬家协议（19 §7.4 / 09 §5）：**quiesce → export → 校验 → import → 补跑** |
 | `src/heartbeat.ts` | 心跳与主动性（01 §10）。 |
 | `src/hooks.ts` | 钩子（hooks）—— `docs/runtime/11` 六类能力里最后一块。 |

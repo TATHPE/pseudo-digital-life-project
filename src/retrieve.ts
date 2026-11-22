@@ -15,6 +15,7 @@ import { at } from "./assert.ts";
 import { bigrams } from "./text.ts";
 import type { Stage } from "./decay.ts";
 import { WHY_BRIEF } from "./links.ts";
+import { loadGraph, pprRanks, firstHops } from "./graph.ts";
 
 export interface Hit {
   id: number; text: string; score: number;
@@ -376,15 +377,19 @@ export function flashbackHit(query: string, text: string): boolean {
 }
 
 /**
- * 沿一根线取邻居（J-1，对应那篇样本的“一跳”）。
+ * 沿关系线扩展（J-1 一跳 → 2026-11-22 升级为 PPR 多跳）。
  *
- * 为什么要它：想起来常常是因为“刚才那句说到了别的，顺着一根线走过去”。
- * 之前 `memory_links` 只在夜间写得进，**零处读取** —— 关系层等于不存在。
+ * 为什么要它：想起来常常是因为「刚才那句说到了别的，顺着一根线走过去」。
+ * 一跳只能拿直接邻居，而真实回想常常要两跳（朋友的朋友、起因的后果）。
+ * 现在改用 Personalized PageRank（`graph.ts`）：从命中出发按边权扩散，
+ * 直连天然排在前（一跳分到的份额大于二跳），α=0.55 保证三跳已很弱。
  *
- * 三条约束：
- *   · 只走**有效边**（`valid_to` 为空或未过期），作废的边不能把人带偏；
+ * 约束（与旧实现同口径，一条没放宽）：
+ *   · 只走有效边（`valid_to` 为空或未过期），作废的边不能把人带偏；
  *   · 只扩 active/fading 的邻居（dormant 不靠线强拉，走 flashback 那条路）；
- *   · 每一步都要能说出“为什么连”（`why`），没有 why 的边不扩。
+ *   · 每条都要能说出「为什么连」（`why`），没有 why 的边不载入；
+ *   · 每条还要能说出**经过哪条边**（多源 BFS 的最短路径第一跳）——
+ *     说不出路径的不给，宁可少一条，也不给「不知道怎么就想到的」。
  */
 export function expandByLinks(
   db: DatabaseSync, hits: readonly Hit[], opts: { k?: number; now?: Date } = {},
@@ -392,32 +397,39 @@ export function expandByLinks(
   if (!hits.length) return [];
   const now = opts.now ?? new Date();
   const cap = opts.k ?? 2;
-  const ids = hits.map((h) => h.id);
-  const rows = db.prepare(`
-    SELECT l.src_id, l.dst_id, l.why, m.id, m.text, m.kind, m.stage, m.weight, m.sensitivity, m.quote, m.layer, m.taint, m.created_at
-    FROM memory_links l
-    JOIN memories m ON m.id = CASE WHEN l.src_id IN (SELECT value FROM json_each(?)) THEN l.dst_id ELSE l.src_id END
-    WHERE (l.src_id IN (SELECT value FROM json_each(?)) OR l.dst_id IN (SELECT value FROM json_each(?)))
-      AND (l.valid_to IS NULL OR julianday(l.valid_to) > julianday(?))
-      AND l.why IS NOT NULL AND l.why <> ''
-      AND m.status = 'active' AND m.stage IN ('active','fading')
-    ORDER BY l.weight DESC, l.created_at DESC
-    LIMIT ?`).all(
-    JSON.stringify(ids), JSON.stringify(ids), JSON.stringify(ids), now.toISOString(), cap * 4,
-  ) as Array<{
-    src_id: number; dst_id: number; why: string; id: number;
-    text: string; kind: string; stage: Stage; weight: number; sensitivity?: string; quote?: string | null;
-    layer: string; taint: string; created_at?: string;
-  }>;
 
-  const seen = new Set(ids);
+  const g = loadGraph(db, now);
+  if (!g.nodes) return [];
+  const seeds = hits.map((h) => h.id);
+  const rank = pprRanks(g, seeds);
+  const seedSet = new Set(seeds);
+  const ordered = [...rank.entries()]
+    .filter(([id]) => !seedSet.has(id))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, Math.max(cap * 4, cap));
+  if (!ordered.length) return [];
+
+  const ids = ordered.map(([id]) => id);
+  const rows = db.prepare(
+    `SELECT id, text, kind, stage, weight, sensitivity, quote, layer, taint, created_at
+       FROM memories
+      WHERE id IN (SELECT value FROM json_each(?))
+        AND status='active' AND stage IN ('active','fading')`,
+  ).all(JSON.stringify(ids)) as Array<{
+    id: number; text: string; kind: string; stage: Stage; weight: number;
+    sensitivity?: string; quote?: string | null; layer: string; taint: string; created_at?: string;
+  }>;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const hops = firstHops(g, seeds);
+
   const out: Hit[] = [];
-  for (const r of rows) {
-    if (seen.has(r.id)) continue;
-    seen.add(r.id);
-    const from = ids.includes(r.src_id) ? r.src_id : r.dst_id;
+  for (const [id, score] of ordered) {
+    const r = byId.get(id);
+    if (!r) continue;
+    const hop = hops.get(id);
+    if (!hop) continue;
     out.push({
-      id: r.id, text: r.text, score: 0, stage: r.stage, weight: r.weight,
+      id: r.id, text: r.text, score, stage: r.stage, weight: r.weight,
       cite: `mem:${r.id}`, relevance: 0, via: r.stage === "fading" ? "fading" : "active",
       ...(r.sensitivity ? { sensitivity: r.sensitivity as "local_only" | "shareable" } : {}),
       ...(r.quote ? { quote: r.quote } : {}),
@@ -426,7 +438,7 @@ export function expandByLinks(
       layer: r.layer === "contract" ? "contract" : "narrative",
       taint: (r.taint === "external" ? "external" : "trusted") as "trusted" | "external",
       // P10 有 token 预算，只留开头；关系判据（J-3b）刻意以 cos/字面 数字起头，截完仍成立
-      viaLink: { from, why: String(r.why).slice(0, WHY_BRIEF) },
+      viaLink: { from: hop.from, why: String(hop.why).slice(0, WHY_BRIEF) },
     });
     if (out.length >= cap) break;
   }
