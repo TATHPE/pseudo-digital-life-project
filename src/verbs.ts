@@ -217,6 +217,16 @@ export const verbs: VerbDef[] = [
     target: () => "internal",
     async run(a, ctx) {
       if (!ctx.db) throw new Error("E_NO_DB");
+      // 自由配护栏（2026-11-22，对照 Alife 的 AI 自管记忆）：她可以主动记，但不许刷屏 ——
+      // 一小时 4 条封顶，超了**软拒**（这轮不记，不是报错，对话不受影响）。
+      // 只数工具路径（tool:% 前缀），夜间 extract / 规则 / 人写的都不占额度。
+      // 时间比较走 julianday（18 §5.2）：库里 Z 与 +08:00 混存，字符串比较会判错。
+      const recent = (ctx.db.prepare(
+        "SELECT count(*) n FROM memories WHERE scored_by LIKE 'tool:memory.remember%' AND julianday(created_at) > julianday(?)",
+      ).get(new Date(ctx.now().getTime() - 3600_000).toISOString()) as { n: number }).n;
+      if (Number(recent) >= 4) {
+        return "（这一小时已经记了 4 条，先不记了 —— 真值得留的，等会儿再记也一样。）";
+      }
       const reading = a.from === "reading";
       const layer = (a.layer === "contract" ? "contract" : "narrative") as "narrative" | "contract";
       // 读来的一律 narrative/reading；不接受调用方指定成别的 kind（否则又能混进经历里）

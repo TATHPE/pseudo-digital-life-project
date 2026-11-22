@@ -17,7 +17,9 @@ test("单调性：越长的文本 token 不减少", () => {
 const CALIB: Array<[string, number]> = [
   ["persona/core.md", 216],
   ["persona/voice.md+values.md", 427],
-  ["persona/tools.md", 115],   // 英文/代码多，用来卡住「按词算」这条
+  // 2026-11-22：tools.md 加了「你自己的记忆」中文段后，不再是「英文/代码为主」的标定物。
+  // 活文件当标定物是伪约束（README 那次就是这么红的）—— 把旧版冻结成 fixture，真值仍 115。
+  ["test/fixtures/calib-tools.md", 115],   // 英文/代码多，用来卡住「按词算」这条
   // 中英混排大文本：**用冻结样本，不用 README.md**。
   // 踩过：把活的 README 当标定物，改一次文档数字这条就红 —— 那是伪约束。
   // 真值由 tiktoken(cl100k_base) 实测：5742。

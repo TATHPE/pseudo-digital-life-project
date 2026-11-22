@@ -313,9 +313,10 @@ test("总预算：聊天档 2600 收口；工作档不设总预算（2026-11-16�
   assert.equal(chatOff.dropped.slots.length, 0, "关掉预算后聊天也不许丢槽");
   assert.equal(chatOff.overBudget, false);
 
-  // 显式收紧仍按优先级让位
-  const capped = buildBrief(base({ mode: "chat", budget: { total: 1100 }, ...fatVolatile }));
-  assert.ok(capped.tokens <= 1100, `capped=${capped.tokens}`);
+  // 显式收紧仍按优先级让位（2026-11-22：P4 新增「你自己的记忆」段后底线抬到 ~1190，
+  // 压力值 1100→1200；它本就是测试自造的紧预算，产品冻结点是聊天档 2600，不受影响）
+  const capped = buildBrief(base({ mode: "chat", budget: { total: 1200 }, ...fatVolatile }));
+  assert.ok(capped.tokens <= 1200, `capped=${capped.tokens}`);
   assert.ok(capped.dropped.slots.length > chat.dropped.slots.length,
     `预算更紧就该丢更多槽：capped=${capped.dropped.slots.length} chat=${chat.dropped.slots.length}`);
   assert.ok(capped.text.includes("在吗"), "再紧也不能把用户输入丢了");

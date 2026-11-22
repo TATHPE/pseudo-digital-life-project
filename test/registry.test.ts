@@ -93,3 +93,27 @@ test("模型侧函数名必须 API-safe（点号会被 DeepSeek 400 拒绝）", 
   assert.equal(a.ok, b.ok);
   assert.equal(a.ok, true, a.output);
 });
+
+// ── 她主动记事的护栏（2026-11-22：自由 = 授权 + 限额）──────────────
+test("memory.remember 一小时 4 条封顶：第 5 条软拒，且护栏只管工具路径", async () => {
+  const { reg, db } = await rig();
+  // 前 4 条正常入库（rig 的 now 固定，4 条都在同一小时窗口内）
+  for (let i = 0; i < 4; i++) {
+    const w = await reg.run("memory.remember", { text: `她在意的事 ${i}` });
+    assert.equal(w.ok, true, w.output);
+    assert.match(w.output, /mem:/);
+  }
+  // 第 5 条：软拒 —— 不报错（ok=true，对话不断），但库里不落
+  const fifth = await reg.run("memory.remember", { text: "第五条" });
+  assert.equal(fifth.ok, true);
+  assert.match(fifth.output, /先不记了/);
+  assert.doesNotMatch(fifth.output, /mem:/, "软拒不许给 id —— 没记就是没记");
+  const toolN = (db.prepare("SELECT count(*) n FROM memories WHERE scored_by LIKE 'tool:memory.remember%'").get() as { n: number }).n;
+  assert.equal(toolN, 4, "库里只该有 4 条工具来源的记忆");
+
+  // 反向：限额只数工具路径 —— 人写的（human:panel）不占额度，照样能进
+  const { remember } = await import("../src/store.ts");
+  remember(db, { layer: "narrative", kind: "episode", text: "人从面板写的一条", scoredBy: "human:panel" });
+  const humanN = (db.prepare("SELECT count(*) n FROM memories WHERE scored_by = 'human:panel'").get() as { n: number }).n;
+  assert.equal(humanN, 1, "护栏不许拦到人的写入");
+});
