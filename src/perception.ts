@@ -55,7 +55,7 @@ export const DEFAULT_BUDGET: SampleBudget = { maxPerDay: 5, maxCandidates: 12, m
 
 /** 她看世界的作息（27 §9 冻结点 3：08:00–22:00）。比 beat 说话作息（23:30–08:00）更严：
  *  夜里不说话，也不看——感知窗口和说话窗口是两件事，各管各的。 */
-const PERCEPTION_WINDOW = { startMin: 8 * 60, endMin: 22 * 60 };
+export const PERCEPTION_WINDOW = { startMin: 8 * 60, endMin: 22 * 60 };
 
 /** 判定器：把候选交给模型，回来的是逐条判定 + 本次 token 消耗（全记账） */
 export type Judge = (candidates: Candidate[]) => Promise<{ verdicts: Verdict[]; tokens: number }>;

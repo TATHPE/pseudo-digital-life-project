@@ -602,6 +602,20 @@ async function main(): Promise<void> {
           child.once("exit", done);
           child.once("error", done);
         }, 5 * 60_000);
+        // 她自己的日子（2026-11-22 活动自由）：每 30 分钟给一次机会，**做不做由她定**。
+        // 与 standing 同样走子进程：崩了不倒 serve，且完整复用 `activity run` 的装配
+        // （模型 chooser + 感知 sampler），这里不复制任何门禁逻辑 —— 门禁在 activity.ts 里。
+        let activityBusy = false;
+        setInterval(() => {
+          if (activityBusy) return;
+          activityBusy = true;
+          const child = spawn(process.execPath, [process.argv[1]!, "activity", "run"], {
+            cwd: process.cwd(), env: { ...process.env, JJ_HOME: HOME }, windowsHide: true, stdio: "ignore",
+          });
+          const done = () => { activityBusy = false; };
+          child.once("exit", (code) => { done(); if (code) console.log(`[activity] exit ${code}`); });
+          child.once("error", done);
+        }, 30 * 60_000);
       }
       return;
     }
@@ -1825,6 +1839,84 @@ ${r.pass}/${r.total} 拦截/放行符合预期`);
       );
       const r = await runSample({
         db: d.db, home: HOME, dataRoot: dirname(HOME), judge, web, dryRun: dry,
+      });
+      console.log(JSON.stringify(r, null, 2));
+      return;
+    }
+    case "activity": {
+      // 活动自由（2026-11-22）：她自己决定做点什么，或者什么都不做。
+      // 门禁/执行/留痕都在 activity.ts；这里只做装配（模型 chooser + 感知 sampler）。
+      const op = rest[0] ?? "log";
+      const d = openDb(dbFile);
+      const { ACTIVITIES, runActivity, makeChooser, activityLog } = await import("../activity.ts");
+      if (op === "list") {
+        for (const a of ACTIVITIES) console.log(`${a.id.padEnd(10)} ${a.title} —— ${a.hint}`);
+        console.log("");
+        console.log("让她现在做一次：jingjing activity run（--dry 只看她会选什么，不执行不计数）");
+        return;
+      }
+      if (op === "log") {
+        const rows = activityLog(d.db, Number(rest[1] ?? 5));
+        if (!rows.length) { console.log("（她还没自己做过什么）"); return; }
+        for (const r of rows) {
+          console.log(`${r.ts.slice(5, 16).replace("T", " ")}  ${r.id.padEnd(10)} ${r.detail}`);
+          if (r.why) console.log("            为什么：" + r.why);
+        }
+        return;
+      }
+      if (op !== "run" && op !== "dry") {
+        console.error("用法: jingjing activity [list | run [--dry] | log [n]]");
+        process.exitCode = 2; return;
+      }
+      const dry = op === "dry" || rest.includes("--dry") || rest.includes("--dry-run");
+      const cfg = resolveConfig(HOME);
+      const store = createSecretStore(join(HOME, "secrets"));
+      const keys: Record<string, string> = {};
+      for (const p of ["deepseek", "anthropic", "openai"] as Provider[]) { const k = store.get(p); if (k) keys[p] = k; }
+      // 决策用 night 角色（本地小模型）：她的日常不该花对话的钱；不可用就 rest（makeChooser 内回落）
+      let spent = 0;
+      const chat = async (prompt: string) => {
+        const before = spent;
+        const bt = createChatTransport(routerFrom(cfg.roles as any), {
+          apiKeys: keys,
+          onUsage: (u) => { spent += u.inTokens + u.outTokens; },
+        });
+        let text = "";
+        for await (const ev of bt.chat("night", [{ role: "user", content: prompt }],
+          { containsMemory: false, purpose: "activity-choice", maxTokens: 200 })) {
+          if (ev.type === "delta") text += ev.text;
+        }
+        return { text, tokens: spent - before };
+      };
+      // 感官：与 perceive 命令同一套装配（judge 要花判定 token，配额由感知层自己管）
+      const { runSample, buildJudge } = await import("../perception.ts");
+      const { buildWebSensor, DEFAULT_WEB_SOURCES } = await import("../perception-web.ts");
+      const fc = readFileConfig(HOME);
+      const web = buildWebSensor(
+        { distro: fc.wsl?.distro?.trim() || "Ubuntu" },
+        fc.perception?.webSources?.length ? fc.perception.webSources : DEFAULT_WEB_SOURCES,
+      );
+      const sample = (now: Date) => runSample({
+        db: d.db, home: HOME, dataRoot: dirname(HOME), judge: buildJudge({ db: d.db, roles: cfg.roles, apiKeys: keys }), web, now,
+      });
+      // 「主人多久没说话」的近似：会话最后活动时间（没有专门的 last-user 记录，够用）。
+      // 老库/极简库可能没有 sessions 表 —— 没有就当"不知道"，不许因此崩掉整次活动。
+      let lastUser: Date | null = null;
+      try {
+        const lu = d.db.prepare("SELECT max(updated_at) u FROM sessions").get() as { u: string | null } | undefined;
+        if (lu?.u) lastUser = new Date(lu.u);
+      } catch { /* 没这张表 */ }
+      const r = await runActivity({
+        db: d.db, home: HOME, dataRoot: dirname(HOME),
+        choose: makeChooser(chat), sample, dryRun: dry,
+        lastUserAt: lastUser,
+        // 想起旧事时，把真实内容摆给她再说一句（不让她凭空编回忆）
+        think: chat,
+        // 调试口子：默认 3 次/天、冷却 2 小时；手工验证时可以放宽
+        ...(Number.isFinite(Number(rest[rest.indexOf("--max") + 1])) && rest.includes("--max")
+          ? { maxPerDay: Number(rest[rest.indexOf("--max") + 1]) } : {}),
+        ...(Number.isFinite(Number(rest[rest.indexOf("--cooldown") + 1])) && rest.includes("--cooldown")
+          ? { cooldownMin: Number(rest[rest.indexOf("--cooldown") + 1]) } : {}),
       });
       console.log(JSON.stringify(r, null, 2));
       return;

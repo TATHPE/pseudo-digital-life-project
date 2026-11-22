@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFile } from "./fsx.ts";
 
-export type ReceiptKind = "standing" | "action" | "uncertain" | "perception";
+export type ReceiptKind = "standing" | "action" | "uncertain" | "perception" | "activity";
 
 export interface Receipt {
   id: string;
