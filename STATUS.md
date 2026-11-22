@@ -1,5 +1,5 @@
 <!-- 自动生成，勿手改；重生成 npm run status，漂移由 npm run status:check 抓 -->
-生成时间：2026-11-22T04:53:17.983Z
+生成时间：2026-11-22T14:37:56.333Z
 # 当前事实（STATUS）
 
 > 机器事实只信本文件：`npm run status` 重生成，`npm run status:check` 抓漂移（挂在 npm run check 与 release:check 上）。
@@ -11,17 +11,17 @@
 
 | 项 | 值 |
 |---|---|
-| HEAD | `3b45c0d`（main） |
-| origin/main | `1fb549c`（ahead 38 / behind 0） |
+| HEAD | `898c5d9`（main） |
+| origin/main | `1fb549c`（ahead 40 / behind 0） |
 | 未提交改动 | 1 个文件（不含本文件） |
 
 | 项 | 值 |
 |---|---|
 | 版本（六处） | 0.1.0，逐字一致 |
 | schema | v13 |
-| 源文件（src/**/*.ts） | 142 |
+| 源文件（src/**/*.ts） | 144 |
 | 运行时依赖 | 5 个：casbin / msedge-tts / playwright-core / sherpa-onnx / sqlite-vec |
-| 打包快照（bundle-src） | ✅ 一致：186 个载荷文件（快照版本 0.1.0） |
+| 打包快照（bundle-src） | ✅ 一致：188 个载荷文件（快照版本 0.1.0） |
 
 ## 工作区根仓（../）
 
