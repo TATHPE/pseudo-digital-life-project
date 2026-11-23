@@ -1357,7 +1357,16 @@ export function createWebServer(deps: WebDeps) {
                   } catch { /* 记不下不影响回答 */ }
                 }
               }
-              else if (ev.type === "think") { answerChars -= ev.text.length; thinkBuf += ev.text; send({ type: "think", text: ev.text }); }
+              // 思考通道**不抵扣**回答字数（2026-11-23 修）。
+              //
+              // 原来这里写的是 `answerChars -= ev.text.length`，语义是"把思考从回答里减掉"。
+              // 在推理模型上这必然误判：deepseek-flash 想 500 字、答 400 字 → 净字数 -100
+              // → 下面的 `answerChars <= 0` 触发「她只说了要做什么，没真正动手」——
+              // 实机就是：她明明写下了 mem:26、回了 400 多字，系统却说她没动手。
+              //
+              // 思考与回答是两回事，不该相减。"只思考没回答"的正确判据是 **delta 为空**
+              // （answerChars 为 0），那本来就成立。
+              else if (ev.type === "think") { thinkBuf += ev.text; send({ type: "think", text: ev.text }); }
               else if (ev.type === "tool") {
                 flushThink();
                 // 参数不原文上屏：翻译成一句人话（学自 Coopanion 的 pet-status）。

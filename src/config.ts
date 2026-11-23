@@ -95,7 +95,14 @@ export function applyEnv(base: AppConfig, env: Record<string, string | undefined
  */
 export function modelKeyOf(c: { provider?: string; model?: string } | undefined | null): string | null {
   if (!c || !c.model) return null;
-  return `${c.provider ?? "ollama"}:${c.model}`;
+  const provider = c.provider ?? "ollama";
+  // Ollama 的 `:latest` 是默认 tag，和不带 tag 是**同一个模型**（isInstalled 早就这么认）。
+  // 不归一化的话：设置页里选一次 "bge-m3:latest"，索引身份就从 ollama:bge-m3 变成
+  // ollama:bge-m3:latest → /health 报 embed-index-stale。
+  // 2026-11-23 实机：embed_model=ollama:bge-m3:latest vs 索引记录 ollama:bge-m3，
+  // 于是健康检查一直挂着一条"召回不可信"的黄灯，而实际上一条向量都没变。
+  const model = provider === "ollama" ? String(c.model).replace(/:latest$/i, "") : String(c.model);
+  return `${provider}:${model}`;
 }
 
 /** 兼容入口：默认值 + 环境变量 */

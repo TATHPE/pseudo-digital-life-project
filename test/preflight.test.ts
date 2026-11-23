@@ -108,3 +108,21 @@ test("lastPreflight 过期即 null：一次失败的探活不许永久污染 /he
   assert.equal(lastPreflight(B, 0), null, "超过 maxAge 必须返回 null，让调用方重探");
   assert.equal(lastPreflight(B, -1), null);
 });
+
+test("失败结果只缓存 30 秒（成功仍 5 分钟）：启动瞬间的假阴性要能自己好", async () => {
+  resetPreflight();
+  let t = 1_000_000;
+  const now = () => t;
+  // 启动瞬间：Ollama 忙，探活超时
+  await preflight(B, { now, probe: async () => ({ online: false, names: [], error: "aborted" }) });
+  // 20 秒后：还在负缓存期内，不重探（省端口）
+  t += 20_000;
+  const hit = await preflight(B, { now, probe: async () => { throw new Error("不该重探"); } });
+  assert.equal(hit.online, false);
+  assert.equal(hit.cached, true, "30 秒内应命中缓存");
+  // 35 秒后：必须重探，假阴性自愈
+  t += 15_000;
+  const again = await preflight(B, { now, probe: async () => ({ online: true, names: ["bge-m3"] }) });
+  assert.equal(again.online, true, "超过 30 秒还在用失败结果 —— 假阴性会挂满 5 分钟");
+  assert.equal(again.cached, false);
+});

@@ -29,6 +29,18 @@ export interface PreflightState {
 
 export const PREFLIGHT_TTL_MS = 5 * 60 * 1000;
 
+/**
+ * **失败结果**的缓存期（2026-11-23）。
+ *
+ * 背景：服务启动瞬间要在同一段事件循环里补算衰减、扫 inbox、补向量 —— 这期间
+ * Ollama 探活很容易撞上 3 秒超时，探出一个假阴性。而假阴性被缓存 5 分钟，
+ * `/health` 就会挂着「ollama-unreachable」让人去修一个没坏的东西。
+ *
+ * 工业上的通行做法：负面结果用更短的 TTL（negative caching）。30 秒后自愈，
+ * 用户基本看不到；真离线的话，30 秒后重探仍然失败，也不会漏报。
+ */
+export const NEGATIVE_TTL_MS = 30_000;
+
 interface Entry { at: number; state: Omit<PreflightState, "cached"> }
 const cache = new Map<string, Entry>();
 const inflight = new Map<string, Promise<PreflightState>>();
@@ -50,7 +62,11 @@ export async function preflight(base: string, o: PreflightOpts = {}): Promise<Pr
 
   if (!o.force) {
     const hit = cache.get(key);
-    if (hit && now() - hit.at < ttl) return { ...hit.state, cached: true };
+    if (hit) {
+      // 失败结果只缓存 30 秒：启动瞬间的假阴性不该挂 5 分钟（见 NEGATIVE_TTL_MS）
+      const eff = hit.state.online ? ttl : Math.min(ttl, NEGATIVE_TTL_MS);
+      if (now() - hit.at < eff) return { ...hit.state, cached: true };
+    }
   }
   // 并发去重**与 force 无关**：force 只是“不信缓存”，不该变成“同时打两个请求”。
   const busy = inflight.get(key);
@@ -82,7 +98,8 @@ export async function preflight(base: string, o: PreflightOpts = {}): Promise<Pr
 export function lastPreflight(base: string, maxAgeMs = PREFLIGHT_TTL_MS): PreflightState | null {
   const hit = cache.get(base.replace(/\/+$/, ""));
   if (!hit) return null;
-  if (Number.isFinite(maxAgeMs) && Date.now() - hit.at >= maxAgeMs) return null;
+  const effMax = hit.state.online ? maxAgeMs : Math.min(maxAgeMs, NEGATIVE_TTL_MS);
+  if (Number.isFinite(effMax) && Date.now() - hit.at >= effMax) return null;
   return { ...hit.state, cached: true };
 }
 
