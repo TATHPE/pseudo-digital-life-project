@@ -115,18 +115,26 @@ for (const f of files) {
   const lines = original.split("\n");
 
   // 收集变异点：(行号, 变异后整行文本, 算子, 说明)
+  // 只在**代码部分**变异：行内 `//` 之后是注释，改注释不会改变行为，
+  // 那种 mutant 存活是假盲区（2026-11-23 抓到：retrieve 的 `// 默认 0.15` 被当成代码改）
+  const codeOf = (l) => {
+    const i = l.indexOf("//");
+    return i < 0 ? l : l.slice(0, i);
+  };
   const spots = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (SKIP_LINE.test(line)) continue;
+    const code = codeOf(line);
+    if (!code.trim()) continue;
     for (const op of OP) {
-      if (!op.re.test(line)) { op.re.lastIndex = 0; continue; }
+      if (!op.re.test(code)) { op.re.lastIndex = 0; continue; }
       op.re.lastIndex = 0;
-      let mutated;
+      let mutatedCode;
       if (op.id === "const-shift") {
         // 浮点常量 ±10%（至少有两位小数，避免把 0 / 1 改成离谱的值）
         let hit = false;
-        mutated = line.replace(/\b(\d+\.\d+)\b/g, (m) => {
+        mutatedCode = code.replace(/\b(\d+\.\d+)\b/g, (m) => {
           const v = Number(m);
           if (!Number.isFinite(v) || v === 0) return m;
           hit = true;
@@ -135,10 +143,10 @@ for (const f of files) {
         });
         if (!hit) continue;
       } else {
-        mutated = line.replace(op.re, op.to);
+        mutatedCode = code.replace(op.re, op.to);
       }
-      if (mutated === line) continue;
-      spots.push({ line: i + 1, before: line.trim().slice(0, 90), after: mutated.trim().slice(0, 90), op: op.id, why: op.why });
+      if (mutatedCode === code) continue;
+      spots.push({ line: i + 1, before: line.trim().slice(0, 90), after: mutatedCode.trim().slice(0, 90), op: op.id, why: op.why });
       break; // 一行只取第一个算子，避免多重改动
     }
   }
@@ -151,18 +159,22 @@ for (const f of files) {
     const sp = picked[k];
     const mutLines = lines.slice();
     const op = OP.find((o) => o.id === sp.op);
-    // 用同一套替换逻辑生成整行（保持与收集阶段一致）
-    let newLine;
+    // 只改代码部分，行内注释原样保留（与收集阶段同一口径）
+    const raw = mutLines[sp.line - 1];
+    const ci = raw.indexOf("//");
+    const codeOnly = ci < 0 ? raw : raw.slice(0, ci);
+    const tail = ci < 0 ? "" : raw.slice(ci);
+    let newCode;
     if (sp.op === "const-shift") {
-      newLine = mutLines[sp.line - 1].replace(/\b(\d+\.\d+)\b/g, (m) => {
+      newCode = codeOnly.replace(/\b(\d+\.\d+)\b/g, (m) => {
         const v = Number(m);
         if (!Number.isFinite(v) || v === 0) return m;
         return (v * (m.length % 2 === 0 ? 1.1 : 0.9)).toFixed(Math.min(4, (m.split(".")[1] || "").length + 1));
       });
     } else {
-      newLine = mutLines[sp.line - 1].replace(op.re, op.to);
+      newCode = codeOnly.replace(op.re, op.to);
     }
-    mutLines[sp.line - 1] = newLine;
+    mutLines[sp.line - 1] = newCode + tail;
 
     writeFileSync(f, mutLines.join("\n"));
     let verdict;
