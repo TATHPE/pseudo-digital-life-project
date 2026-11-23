@@ -118,3 +118,20 @@ test("flashback 每轮上限 2 条", async () => {
   const r = await search(d.db, emb, "杭州", { k: 8, flashbackCap: 2 });
   assert.ok(r.hits.filter((h) => h.via === "flashback").length <= 2);
 });
+
+// ── 变异测试抓到的盲区（2026-11-23）：默认参数从没被钉住 ──────────────
+test("默认参数 = 默认常量：不传 与 显式传默认值，**结果必须完全一致**", async () => {
+  // 三个阈值都是从 opts 里 ?? 出来的：fadingMin 0.15 / fadingRelevance 0.45 / mmrLambda 0.7。
+  // 变异测试把 0.15 挪成 0.165 时没有任何测试发现 —— 因为没有一条断言过"不传参数时"的行为。
+  // 这里用等价性钉住：如果默认常量被改，这两次的召回就会分叉。
+  const aged = await seedAged(60, ["杭州三月的天气适合搬家", "断电之后要补算衰减"]);
+  for (const q of ["杭州三月", "断电 补算", "杭州 天气 搬家"]) {
+    const a = await search(aged.db, emb, q, { k: 3 });
+    const b = await search(aged.db, emb, q, { k: 3, fadingMin: 0.15, fadingRelevance: 0.45, mmrLambda: 0.7 });
+    assert.deepEqual(
+      a.hits.map((h) => [h.id, +h.weight.toFixed(4)]),
+      b.hits.map((h) => [h.id, +h.weight.toFixed(4)]),
+      `默认值与显式值不一致（query=${q}）`,
+    );
+  }
+});

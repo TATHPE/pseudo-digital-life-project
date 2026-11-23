@@ -47,6 +47,7 @@ test("冷却：刚做过不到 2 小时不再跑", async () => {
   setMeta(db, "activity_last_at", new Date(EVENING.getTime() - 10 * 60_000).toISOString());
   const r = await runActivity({ db, home, dataRoot: home, now: EVENING, choose: fixed("rest") });
   assert.equal(r.skipped, "cooldown");
+  assert.equal(r.ok, false, "被冷却挡下不是「做成了」（ok 被改成 true 也过，变异测试抓到的）");
 });
 
 // ── 核心：决定真的驱动行为（两个 chooser → 两种行为）──────────────
@@ -108,6 +109,7 @@ test("dryRun：只算决定，不执行、不计数、不留痕", async () => {
   const r = await runActivity({ db, home, dataRoot: home, now: EVENING, choose: fixed("look"), sample, dryRun: true });
   assert.equal(r.activity, "look");
   assert.equal(r.ok, true, "dry-run 是一条正常的决定，ok 必须为 true（原来只断言 activity，ok 被改成 false 也过）");
+  assert.match(r.detail ?? "", /她会看看外面/, "dry-run 要预告「会做什么」，用的是活动中文名");
   assert.equal(sampled, 0);
   assert.equal(meta(db, `activity_sessions_${localDay(EVENING)}`) ?? null, null, "预览不占配额");
   assert.equal((db.prepare("SELECT count(*) n FROM events WHERE kind='activity'").get() as { n: number }).n, 0);
