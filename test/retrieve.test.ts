@@ -135,3 +135,24 @@ test("默认参数 = 默认常量：不传 与 显式传默认值，**结果必�
     );
   }
 });
+
+// ── 变异测试抓到的盲区（2026-11-23）：改写开关的 && 变成 || 没人发现 ──────
+test("JJ_QUERY_REWRITE=0 真的关掉改写（rewriteOn && … 被改成 || 就会漏）", async () => {
+  const d = await seedAged(0, ["进程被杀之后要补算衰减"]);
+  const prev = process.env.JJ_QUERY_REWRITE;
+  try {
+    // 开启（默认）：靠别名「程序挂掉 → 进程被杀」命中
+    const on = await search(d.db, emb, "程序挂掉", { k: 3 });
+    assert.ok(on.meta.degraded.includes("query_rewritten"), "默认应当触发改写：" + JSON.stringify(on.meta.degraded));
+    assert.ok(on.hits.length > 0, "改写后应当命中");
+
+    // 关掉：字面「程序挂掉」库里没有，必须 0 命中
+    process.env.JJ_QUERY_REWRITE = "0";
+    const off = await search(d.db, emb, "程序挂掉", { k: 3 });
+    assert.equal(off.hits.length, 0, "关掉改写后不该有结果（有结果说明开关失效）");
+    assert.ok(!off.meta.degraded.includes("query_rewritten"), "关掉了还在改写");
+  } finally {
+    if (prev === undefined) delete process.env.JJ_QUERY_REWRITE;
+    else process.env.JJ_QUERY_REWRITE = prev;
+  }
+});

@@ -24,6 +24,7 @@ export const PUBLIC = [
   "runtime/21-语言与技术栈选择.md",
   "ops/23-发布-桌面端-首次配置.md",
   "ops/24-基准与口径.md",
+  "ops/27-变异测试.md",
   "ops/25-常驻指令-设计记录.md",
   "runtime/26-降级与编排.md",
   "design/27-感知层.md",
