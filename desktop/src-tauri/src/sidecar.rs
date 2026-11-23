@@ -138,6 +138,19 @@ impl Sidecar {
         self.child.as_mut().and_then(|c| c.try_wait().ok().flatten()).is_some()
     }
 
+    /// 守护用：**子进程还在，且端口还能连上**。
+    ///
+    /// 两个条件都要，缺一不可：
+    ///   · 只看端口 → node 崩了但端口还被 TIME_WAIT 里的 socket 占着时会误判成活；
+    ///   · 只看子进程 → node 活着但监听已关（handler 里 uncaught 打断 listen）时误判成活。
+    /// 2026-11-23：壳以前**只 spawn 一次、事后不看**，后端一死面板就永远灰着。
+    pub fn alive(&mut self) -> bool {
+        if self.child.is_none() || self.exited() {
+            return false;
+        }
+        healthy(self.port)
+    }
+
     /// 杀进程树。Windows 用 taskkill /T /F；其他平台 kill 子进程。
     pub fn stop(&mut self) {
         if let Some(mut c) = self.child.take() {
@@ -196,5 +209,37 @@ pub fn healthy(port: u16) -> bool {
 impl Drop for Sidecar {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bare(child: Option<Child>, port: u16) -> Sidecar {
+        Sidecar { child, port, home: std::path::PathBuf::from(".") }
+    }
+
+    /// 守护的判据是「子进程在 **且** 端口通」。没有子进程时必须判死 ——
+    /// 否则 boot 失败后守护会以为后端还活着，永远不重启（2026-11-23 加）。
+    #[test]
+    fn alive_false_without_child() {
+        let mut s = bare(None, 1); // 1 号端口不会有人听
+        assert!(!s.alive());
+    }
+
+    /// 子进程还在、但端口没人听：仍要判死。
+    /// 这一条防的是「node 活着但 listen 失败/已关闭」——只看 exited() 会漏掉这种情况。
+    #[test]
+    fn alive_false_when_port_closed_even_if_child_runs() {
+        // 用一个不会立刻退出的子进程代表"node 还活着"
+        #[cfg(windows)]
+        let child = Command::new("cmd").args(["/C", "ping -n 30 127.0.0.1 >NUL"]).spawn().ok();
+        #[cfg(not(windows))]
+        let child = Command::new("sleep").arg("30").spawn().ok();
+        let c = match child { Some(c) => c, None => return };
+        let mut s = bare(Some(c), 1);
+        assert!(!s.alive(), "端口不通就必须判死，不能只看子进程还在");
+        let _ = s.stop();
     }
 }

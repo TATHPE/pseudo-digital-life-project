@@ -214,6 +214,93 @@ fn maybe_navigate(app: &tauri::AppHandle) {
     }
 }
 
+/// 重启后把面板带回新地址。**不走 `maybe_navigate`**：那条路有一次性 CAS（只准换一次页，
+/// 防预热页与后台线程双触发），守护重启必须能再换。
+fn navigate_now(app: &tauri::AppHandle, url: &str) {
+    let Ok(parsed) = url.parse() else { return; };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.navigate(parsed);
+    }
+}
+
+/// 守护线程：**就绪之后仍然看住后端**。
+///
+/// 为什么必须有（2026-11-23 实测事故）：`Sidecar::start` 只在开机时调一次，起来之后
+/// 壳再也不看它。于是任何一种"后端消失"都会把面板留在半死状态：转圈、点击无反应、
+/// 用户以为"界面坏了" —— 实际只是没有服务在回答。
+/// 真实触发路径有四种，全都发生过：
+///   ① `/api/shutdown`（包括壳自己退出时的"体面退出"，以及任何脚本/工具调的那次）；
+///   ② node 被任务管理器 / OOM 杀掉；
+///   ③ node 崩在 handler 里（进程还在、监听没了）；
+///   ④ 端口被别的进程抢走后 bind 失败。
+/// 做法：2.5 秒摸一次（子进程 + 端口两个条件），死了就重起、等就绪、把面板带到新地址。
+/// 面板会重新加载，但会话是从库里读的 —— 丢的只是"正在输入的那半句"，比灰着强。
+fn spawn_watchdog(app: tauri::AppHandle, home: std::path::PathBuf, secrets: Vec<(String, String)>) {
+    std::thread::spawn(move || {
+        // 重启冷却：node 起不来时（比如配置坏了）不能每 2.5 秒狂起一次
+        let mut last = Instant::now() - Duration::from_secs(30);
+        loop {
+            std::thread::sleep(Duration::from_millis(2500));
+            let dead = {
+                let st = app.state::<AppState>();
+                let mut g = match st.sidecar.lock() {
+                    Ok(g) => g,
+                    Err(_) => continue, // 锁中毒：别的线程 panic 过，下一轮再试，别跟着崩
+                };
+                match g.as_mut() {
+                    Some(s) => !s.alive(),
+                    None => true,
+                }
+            };
+            if !dead || last.elapsed() < Duration::from_secs(15) {
+                continue;
+            }
+            last = Instant::now();
+            shell_note(&home, "WATCHDOG: 后端不在了（子进程退出或端口不通），重启 sidecar");
+            {
+                let st = app.state::<AppState>();
+                let mut g = st.sidecar.lock().unwrap();
+                if let Some(mut old) = g.take() {
+                    old.stop();
+                }
+                *g = Some(Sidecar::start(&home, &secrets));
+            }
+            // 等就绪（最多 120 秒：冷启动要扫 node.exe 与 python venv，实测十几秒很常见）
+            let started = Instant::now();
+            let mut back = false;
+            for _ in 0..240 {
+                std::thread::sleep(Duration::from_millis(500));
+                let ready = {
+                    let st = app.state::<AppState>();
+                    let mut g = st.sidecar.lock().unwrap();
+                    g.as_mut().and_then(|s| s.try_ready())
+                };
+                if let Some((port, token)) = ready {
+                    let url = format!("http://127.0.0.1:{}/?k={}", port, token);
+                    shell_note(&home, &format!(
+                        "WATCHDOG: 后端回来了 port={} 用了 {}s", port, started.elapsed().as_secs()
+                    ));
+                    navigate_now(&app, &url);
+                    back = true;
+                    break;
+                }
+                // 子进程这次也没起来：交给下一轮（有 15 秒冷却，不会打转）
+                let gone = {
+                    let st = app.state::<AppState>();
+                    let mut g = st.sidecar.lock().unwrap();
+                    g.as_mut().map(|s| s.exited()).unwrap_or(true)
+                };
+                if gone {
+                    break;
+                }
+            }
+            if !back {
+                shell_note(&home, "WATCHDOG: 这次没起来（看 serve.log），15 秒后再试");
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -304,6 +391,9 @@ pub fn run() {
                             st.force_ready.store(true, Ordering::SeqCst);
                         }
                         maybe_navigate(&boot_app);
+                        // 交接：从这一刻起由守护线程盯着它（就绪之前不盯，否则会把
+                        // 「还在启动」误判成「死了」，一路重启把启动过程打断）
+                        spawn_watchdog(boot_app.clone(), boot_home.clone(), secrets.clone());
                         return;
                     }
                     // ② 子进程真退了 → 真失败，留排障页（这时关窗=真退出，见 on_window_event）
