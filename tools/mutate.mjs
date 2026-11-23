@@ -21,7 +21,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -46,13 +46,30 @@ const OP = [
 /** 这些行明显不是可执行逻辑（import / 类型 / 注释），跳过 —— 改了也是 invalid */
 const SKIP_LINE = /^\s*(import |export type |export interface |interface |type |\/\/|\*|\/\*|#)/;
 
-/** 目标模块 → 该跑哪些测试（一个模块坏了，至少要被这些文件里的一条断言看见） */
-const TARGETS = {
-  "src/decay.ts": ["test/decay.test.ts", "test/reweight.test.ts", "test/erosion.test.ts"],
-  "src/retrieve.ts": ["test/retrieve.test.ts", "test/recall.test.ts", "test/eval-rank.test.ts"],
-  "src/graph.ts": ["test/graph.test.ts"],
-  "src/activity.ts": ["test/activity.test.ts"],
+/**
+ * 目标模块 → 该跑哪些测试。
+ *
+ * **不手写清单**（2026-11-23 踩过）：手写只放了 3 个文件，漏掉 validto.test.ts，
+ * 于是 EXPIRED_DAMP 明明补了精确断言还是被报"存活" —— 变异测试的映射漏一个文件，
+ * 就会凭空造出一个假盲区。改成从测试源码里**自动推导**（谁 import 了这个模块），
+ * 再补少量间接依赖（recall 用 search、nightly 会调 decay）。
+ */
+const EXTRA = {
+  "src/retrieve.ts": ["test/recall.test.ts", "test/eval-rank.test.ts"],
+  "src/decay.ts": ["test/nightly.test.ts"],
 };
+
+const TARGETS = ["src/decay.ts", "src/retrieve.ts", "src/graph.ts", "src/activity.ts"];
+
+function testsFor(srcFile) {
+  const mod = srcFile.replace(/^src\//, "").replace(/\.ts$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`from\\s+"\\.\\./src/${mod}\\.ts"`);
+  const direct = readdirSync("test")
+    .filter((f) => f.endsWith(".test.ts"))
+    .filter((f) => re.test(readFileSync(join("test", f), "utf8")))
+    .map((f) => "test/" + f);
+  return [...new Set([...direct, ...(EXTRA[srcFile] ?? [])])];
+}
 
 function arg(name, dflt) {
   const i = process.argv.indexOf("--" + name);
@@ -84,12 +101,12 @@ if (dirtyLines.length) {
   console.log(`（忽略 ${dirtyLines.length} 个 untracked 项：${dirtyLines.slice(0, 3).map((l) => l.slice(3)).join(", ")}…）`);
 }
 
-const files = only ? [String(only)] : Object.keys(TARGETS);
+const files = only ? [String(only)] : TARGETS;
 const report = { startedAt: new Date().toISOString(), files: {}, totals: { mutants: 0, killed: 0, survived: 0, invalid: 0, timeout: 0 } };
 
 for (const f of files) {
-  const tests = TARGETS[f];
-  if (!tests) { console.error(`E_TARGET: ${f} 没有配置测试映射`); process.exit(2); }
+  const tests = testsFor(f);
+  if (!tests.length) { console.error(`E_TARGET: ${f} 没有任何测试 import 它（变异测试无从判断）`); process.exit(2); }
   const missing = tests.filter((t) => !existsSync(join(ROOT, t)));
   if (missing.length) { console.error(`E_TEST_MISSING: ${missing.join(", ")}`); process.exit(2); }
 
