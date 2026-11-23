@@ -68,9 +68,22 @@ export async function preflight(base: string, o: PreflightOpts = {}): Promise<Pr
 }
 
 /** 只读缓存，不触发探测（`/health` 用：探针不该把探针拖慢） */
-export function lastPreflight(base: string): PreflightState | null {
+/**
+ * 只读上一次探活结果，**不探头**（探针不该拉长探针）。
+ *
+ * `maxAgeMs`（2026-11-23 修）：原来不看过期，缓存里最后一次结果**永久有效**。
+ * 后果是实机碰到的：服务启动瞬间 Ollama 正忙、3 秒超时失败一次 → 之后 `/health`
+ * 一直报「ollama-unreachable、已装模型为空」，而 Ollama 明明在线（`/api/ps` 里还列着
+ * bge-m3）。健康检查说谎比没有健康检查更糟 —— 它会让人去修一个没坏的东西。
+ *
+ * 默认给 `PREFLIGHT_TTL_MS`：和 `preflight()` 的缓存期同一个数，过期即 null，
+ * 调用方自然会走重探分支。
+ */
+export function lastPreflight(base: string, maxAgeMs = PREFLIGHT_TTL_MS): PreflightState | null {
   const hit = cache.get(base.replace(/\/+$/, ""));
-  return hit ? { ...hit.state, cached: true } : null;
+  if (!hit) return null;
+  if (Number.isFinite(maxAgeMs) && Date.now() - hit.at >= maxAgeMs) return null;
+  return { ...hit.state, cached: true };
 }
 
 /** 测试/搬家后清缓存 */

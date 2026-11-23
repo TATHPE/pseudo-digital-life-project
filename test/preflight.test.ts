@@ -97,3 +97,14 @@ test("C-3 embed 已配不能盖住“聊天角色没配”（night 报错过一�
   assert.match(String(both), /未配置/);
   assert.match(String(both), /未安装/);
 });
+
+test("lastPreflight 过期即 null：一次失败的探活不许永久污染 /health（2026-11-23 实机 bug）", async () => {
+  resetPreflight();
+  // 模拟「启动瞬间 Ollama 忙、3 秒超时」这一次失败
+  await preflight(B, { probe: async () => ({ online: false, names: [], error: "The operation was aborted" }) });
+  assert.equal(lastPreflight(B)?.online, false, "刚探完的结果要能读到");
+  // 但过了 maxAge 之后就不算数 —— 否则 /health 会一直说 ollama-unreachable，
+  // 而实际 Ollama 在线（实机：/api/ps 里还列着 bge-m3）
+  assert.equal(lastPreflight(B, 0), null, "超过 maxAge 必须返回 null，让调用方重探");
+  assert.equal(lastPreflight(B, -1), null);
+});
