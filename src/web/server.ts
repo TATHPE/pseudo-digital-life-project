@@ -1202,16 +1202,12 @@ export function createWebServer(deps: WebDeps) {
           const g = nextAsk(deps.db, now());
           if (g) { gapAsk = g.question; markAsked(deps.db, now()); }
         } catch { /* 没有缺口就算了 */ }
-        // P21 近 24h 感知经历（2026-11-23）：她答「你今天上网看了什么」说「没看」，
-        // 而 observations 里躺着她记的 2 条 —— 感知层的产出必须进她的对话自我。
+        // P21 近 24h 感知经历（2026-11-23 病史）：注入逻辑在 perception.recentSights，
+        // 有测试守着（test/perception.test.ts「recentSights」块）——别再内联重写。
         let sights: string[] = [];
         try {
-          const since = new Date(now().getTime() - 86400_000).toISOString();
-          const rows = deps.db.prepare(
-            `SELECT ts, summary, salience, reason FROM observations WHERE ts >= ? ORDER BY id DESC LIMIT 3`,
-          ).all(since) as Array<{ ts: string; summary: string; salience: string; reason: string }>;
-          sights = rows.map((o) =>
-            `- [${o.salience}] ${String(o.summary).slice(0, 90)}${o.reason ? " —— " + String(o.reason).slice(0, 60) : ""}`);
+          const { recentSights } = await import("../perception.ts");
+          sights = recentSights(deps.db, now());
         } catch { /* 感知表读不到不影响对话 */ }
 
         // 2026-11-16 用户要求：工作上下文不设总预算；聊天默认 2600，可在设置里关掉。

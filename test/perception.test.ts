@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, setMeta } from "../src/db.ts";
 import { localDay } from "../src/localday.ts";
-import { runSample, parseVerdicts, type Candidate, type Verdict } from "../src/perception.ts";
+import { runSample, parseVerdicts, recentSights, type Candidate, type Verdict } from "../src/perception.ts";
 import { listReceipts } from "../src/notify.ts";
 
 // 感知层 P0（design/27，SEAM-09）的三条纪律逐条盯住：
@@ -46,6 +46,39 @@ const fakeJudge = (verdicts: Verdict[], tokens = 300) =>
 
 /** 2026-06-15 上午十点（本地时间），避开静音窗 */
 const T0 = new Date(2026, 5, 15, 10, 0, 0);
+
+test("recentSights：入库 → 对话自传的链路本身（2026-11-23 病史钉死）", () => {
+  const { d } = mk(T0);
+  const iso = (h: number) => new Date(T0.getTime() - h * 3600_000).toISOString();
+  let n = 0;
+  const ins = db0(d);
+  const put = (h: number, summary: string, salience: string, reason: string) => {
+    const ts = iso(h);
+    ins.run(ts, "web.read", summary, JSON.stringify({ url: `https://example.com/${++n}` }),
+      salience, reason, 50, `obs:${ts}`, ts);
+  };
+  put(1, "网页「阮一峰周刊」第 420 期", "notable", "值得之后细看");
+  put(2, "少数派称 Claude 证明黎曼猜想", "odd", "太反常，存疑");
+  put(25, "一天前的旧闻", "notable", "过期了");
+  put(3, "第三条", "notable", "凑数");
+  put(4, "第四条", "notable", "凑数");
+  const r = recentSights(d.db, T0);
+  assert.equal(r.length, 3, "上限 3 条（25h 前的过期条被 24h 窗过滤）");
+  assert.ok(r.every((l) => l.startsWith("- [")), "格式：每行 - [salience]");
+  assert.ok(r[0]!.includes("阮一峰"), "按 ts 倒序：最新的在前（乱序插入也正确）");
+  assert.ok(r.join("\n").includes("阮一峰"), "1h/2h/3h/4h 的都在窗内");
+  assert.ok(!r.join("\n").includes("一天前的旧闻"), "24h 外的不进来");
+  const one = recentSights(d.db, T0, 1);
+  assert.equal(one.length, 1);
+});
+
+/** observations 表插入的参数化准备（recentSights 测试用） */
+function db0(d: { db: import("node:sqlite").DatabaseSync }) {
+  return d.db.prepare(
+    `INSERT INTO observations(ts,source,summary,evidence,salience,reason,token_cost,dedupe_key,created_at)
+     VALUES(?,?,?,?,?,?,?,?,?)`,
+  );
+}
 
 test("三源采集 → 她判定 → notable/odd 入库，trivial 不占表", async () => {
   const { home, dataRoot, d } = mk(T0);

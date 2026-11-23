@@ -145,6 +145,18 @@ function collectSchedule(db: DatabaseSync, now: Date): Candidate[] {
   return out.slice(0, 8);
 }
 
+/** P21 素材：近 24h observations 格式化行（brief「我最近看到的」槽的数据源）。
+ *  2026-11-23 病史钉在这：这条链路（感知入库 → 对话自传）必须有测试守着，
+ *  她答「你今天上网看了什么」说「没看」那种断线不能再发生一次。 */
+export function recentSights(db: DatabaseSync, now: Date, limit = 3): string[] {
+  const since = new Date(now.getTime() - 86400_000).toISOString();
+  const rows = db.prepare(
+    `SELECT summary, salience, reason FROM observations WHERE ts >= ? ORDER BY ts DESC LIMIT ?`,
+  ).all(since, limit) as Array<{ summary: string; salience: string; reason: string }>;
+  return rows.map((o) =>
+    `- [${o.salience}] ${String(o.summary).slice(0, 90)}${o.reason ? " —— " + String(o.reason).slice(0, 60) : ""}`);
+}
+
 // ─── 采样会话 ────────────────────────────────────────────────────────────────────
 
 export interface SampleDeps {
