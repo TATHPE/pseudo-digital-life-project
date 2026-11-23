@@ -1297,6 +1297,8 @@ export function createWebServer(deps: WebDeps) {
         // 典型场景：工具被授权闸门拦下，她说完"我要去查"就停了（用户看到的就是回答不完整）。
         let answerChars = 0;
         let curStep = -1;
+        /** 本轮工具调用次数（chat 档没有过程轨，用它决定什么时候给"在查东西"的临时提示） */
+        let toolCount = 0;
         // 换步时不要无条件丢掉前面的正文（会把完整答案扔掉，用户看到的就是「答一半」）。
         // 记下**最长的一段**，最后哪段长用哪段。
         let bestFull = "";
@@ -1337,7 +1339,13 @@ export function createWebServer(deps: WebDeps) {
               if (ev.type === "delta") {
                 // 换步了：模型常常「先给一段，再推翻重说」。以前两段会拼在一起，
                 // 用户看到的就是同一句话出现两遍。现在新步开口就把旧的这段丢掉，并让面板清屏。
-                if (typeof ev.step === "number" && ev.step !== curStep && answerChars > 0) {
+                //
+                // **只在 work 档做**（2026-11-23 修）：这条清屏是给「过程轨 / 结论分离」用的 ——
+                // work 档把 think 和工具都摊在过程轨里，正文只留结论，所以"重说"要把草稿擦掉。
+                // chat 档（陪伴界面）根本没有过程轨，用户看到的就是对话本身：清屏 = 把她说过的
+                // 话从眼前抹掉。实机：一句"核实一下"走了 18 步 / 17 次工具 / 68 秒，
+                // 第 17、18 步各清一次屏，最后只剩结论，前面的解释全丢了 —— 看着就像"没回答"。
+                if (mode === "work" && typeof ev.step === "number" && ev.step !== curStep && answerChars > 0) {
                   if (full.length > bestFull.length) bestFull = full;
                   full = ""; answerChars = 0;
                   send({ type: "reset", step: ev.step });
@@ -1374,6 +1382,13 @@ export function createWebServer(deps: WebDeps) {
                 const h = toolHuman(ev.name, ev.args);
                 trace.push({ k: "tool", t: h });
                 send({ type: "tool", id: ev.id, name: ev.name, args: h });
+                // chat 档没有过程轨（tool 事件前端只进 trace，不上屏）—— 一条 18 步的工具链
+                // 会静默 60 秒以上，实机上就是"像卡死了"。给一条 5 秒消失的临时提示，
+                // 每 5 步一次（不刷屏、不污染回答）。2026-11-23 实机：核实一条新闻用了 68 秒。
+                toolCount++;
+                if (mode === "chat" && (toolCount === 3 || toolCount % 5 === 0)) {
+                  send({ type: "notice", text: `她在查东西（第 ${toolCount} 步），可能要点时间` });
+                }
               }
               else if (ev.type === "tool_result") {
                 flushThink();

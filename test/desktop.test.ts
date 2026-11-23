@@ -76,8 +76,10 @@ test("H-6 开机冷启动不误判：慢也继续等，且不杀掉刚要起来�
   assert.ok(!/wait_healthy/.test(main + side), "不许退回一次预算到点就报错的写法");
   // 句柄必须在探测循环**之前**托管，否则失败分支的 Drop 会把 node 杀掉
   const hostAt = main.indexOf("*st.sidecar.lock().unwrap() = Some(Sidecar::start");
-  const loopAt = main.indexOf("loop {");
-  assert.ok(hostAt >= 0 && hostAt < loopAt, "sidecar 句柄要先交给 AppState");
+  // 从托管点**往后**找探测循环：2026-11-23 加了 spawn_watchdog（它内部也有 loop {），
+  // 原来取全文第一个 loop { 会取到守护线程，这条断言就变成假的失败了。
+  const loopAt = main.indexOf("loop {", hostAt);
+  assert.ok(hostAt >= 0 && loopAt > hostAt, "sidecar 句柄要先交给 AppState 再进探测循环");
   assert.match(main, /BOOT SLOW 30s/, "慢要写日志 + 给排障页");
   assert.match(main, /show_boot_waiting/, "冷启动要有「还在准备」提示");
 });
@@ -112,4 +114,31 @@ test("启动不许白屏：窗口第一帧必须是黑的（tauri.conf + 预热�
   // 面板自己也给 html 底色（只给 body 的话导航首帧会闪白）
   assert.ok(NOTEBOOK.includes("background:var(--void)"), "记录本要有底色");
   assert.ok(String(WELCOME).includes("html{background:#050706;}"), "引导页 html 要有底色");
+});
+
+test("H-7 后端守护：就绪之后仍要盯着它，死了自动重起（不许留永远转圈的面板）", () => {
+  // 2026-11-23 事故：壳只在开机 spawn 一次，之后完全不看后端。
+  // /api/shutdown（含壳自己的「体面退出」）、OOM、任务管理器杀 node，
+  // 任何一种都会让面板永久变灰，用户只能重开软件。
+  const main = read("src/main.rs");
+  const side = read("src/sidecar.rs");
+
+  // ① 判据必须是「子进程在 且 端口通」——只看一边都会漏（两条都有单测）
+  assert.match(side, /pub fn alive\(&mut self\)/, "sidecar 要提供 alive() 给守护用");
+  assert.match(side, /if self\.child\.is_none\(\) \|\| self\.exited\(\)/, "先看子进程");
+  assert.match(side, /healthy\(self\.port\)/, "再看端口：进程活着但监听已关也算死");
+
+  // ② 守护线程存在，且在「就绪」之后才交接（就绪前盯会把启动过程打断）
+  assert.match(main, /fn spawn_watchdog\(/, "要有守护线程");
+  const readyAt = main.indexOf("ready port=");
+  const spawnAt = main.indexOf("spawn_watchdog(boot_app.clone()");
+  assert.ok(readyAt > 0 && spawnAt > readyAt, "守护必须在就绪之后才接手");
+
+  // ③ 必须是循环 + 有重启冷却，不能每轮都狂起 sidecar（配置坏了会打转）
+  assert.match(main, /Duration::from_secs\(15\)/, "重启要有冷却");
+  assert.match(main, /WATCHDOG: 后端不在了/, "死了要留痕（GUI 只能靠 shell.log 排障）");
+  assert.match(main, /WATCHDOG: 后端回来了/, "回来了也要留痕");
+
+  // ④ 重启后要把面板带到新端口；不能用 maybe_navigate（它有一次性 CAS，只准换一次页）
+  assert.match(main, /fn navigate_now\(/, "重启后需要能再换一次页");
 });
