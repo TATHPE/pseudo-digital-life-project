@@ -148,3 +148,24 @@ test("空图直接返回空（零条链接时不许报错，也不许编）", ()
   assert.deepEqual(expandByLinks(db, [hit(a)], { k: 2, now: NOW }), []);
   assert.equal(loadGraph(db, NOW).nodes, 0);
 });
+
+// ── 变异测试抓到的盲区（2026-11-23）：默认参数从没被断言 ──────────────
+test("默认 alpha 是 0.55：一跳/二跳的比值必须与 1/α 一致（±5%）", () => {
+  const g = mkGraph([[1, 2], [2, 3]]);
+  const r = pprRanks(g, [1]); // 不传 opts —— 测的就是默认值
+  const ratio = r.get(2)! / r.get(3)!;
+  // 注意是 2/α 而不是 1/α：2 有**两个**邻居（1 和 3，邻接是双向的），份额要平分。
+  assert.ok(
+    Math.abs(ratio - 2 / 0.55) < 0.15,
+    `默认 α 变了：r2/r3=${ratio.toFixed(3)}，α=0.55 时应≈${(2 / 0.55).toFixed(3)}`,
+  );
+});
+
+test("默认 iters 收敛到位：再多迭代两轮，排名不变", () => {
+  const g = mkGraph([[1, 2], [2, 3], [3, 4]]);
+  const a = pprRanks(g, [1]);
+  const b = pprRanks(g, [1], { iters: 30 });
+  for (const id of [2, 3, 4]) {
+    assert.ok(Math.abs((a.get(id) ?? 0) - (b.get(id) ?? 0)) < 0.005, `#${id} 未收敛：${a.get(id)} vs ${b.get(id)}`);
+  }
+});

@@ -35,7 +35,9 @@ test("到期的承诺：不再提醒，但仍然记得起（h-recall-1 的真根
     const r = await search(db, null, "我妈生日蛋糕", { k: 5 });
     const hit = r.hits.find((h) => h.id === id);
     assert.ok(hit, "过了期的承诺仍然是「发生过的事」，必须能被检索到");
-    assert.ok(hit!.weight < 1, "但要降权：" + hit!.weight);
+    // 2026-11-23 变异测试抓到的盲区：原来只断言「< 1」，把 EXPIRED_DAMP 从 0.75 改成 0.9
+    // 也能过 —— 系数本身没人守着。改为精确断言（原权重 1 × 0.75）。
+    assert.equal(hit!.weight, 0.75, "到期只降权到 EXPIRED_DAMP（0.75），不是随便变小");
 
     // ③ 没到期的不该被降权
     const id2 = remember(db, { text: "下周五给车做保养", kind: "promise", layer: "contract", importance: 4 });

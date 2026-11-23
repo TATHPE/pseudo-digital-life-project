@@ -9,6 +9,7 @@ import { meta, setMeta } from "../src/db.ts";
 import { localDay } from "../src/localday.ts";
 import { runActivity, makeChooser, activityLog, type Chooser, type ActivityId } from "../src/activity.ts";
 import type { SampleReport } from "../src/perception.ts";
+import { listReceipts } from "../src/notify.ts";
 
 const H = () => mkdtempSync(join(tmpdir(), "jj-activity-"));
 /** 20:00 北京时间（非静默） */
@@ -106,6 +107,7 @@ test("dryRun：只算决定，不执行、不计数、不留痕", async () => {
   const sample = async (): Promise<SampleReport> => { sampled++; return { ok: true, collected: 0, stored: 0, tokenCost: 0, judged: false, notes: [] }; };
   const r = await runActivity({ db, home, dataRoot: home, now: EVENING, choose: fixed("look"), sample, dryRun: true });
   assert.equal(r.activity, "look");
+  assert.equal(r.ok, true, "dry-run 是一条正常的决定，ok 必须为 true（原来只断言 activity，ok 被改成 false 也过）");
   assert.equal(sampled, 0);
   assert.equal(meta(db, `activity_sessions_${localDay(EVENING)}`) ?? null, null, "预览不占配额");
   assert.equal((db.prepare("SELECT count(*) n FROM events WHERE kind='activity'").get() as { n: number }).n, 0);
@@ -204,4 +206,24 @@ test("反向：think 挂了就只翻出来，**绝不代她编一句**", async (
   assert.ok(!/她说/.test(r.detail ?? ""), "不许编");
   const n = (db.prepare("SELECT count(*) n FROM memories WHERE scored_by='tool:activity.reminisce'").get() as { n: number }).n;
   assert.equal(n, 0, "没想出来就不落记忆");
+});
+
+// ── 变异测试抓到的盲区（2026-11-23）──────────────────────────────
+test("08:00 整点：选项里有 look（窗口边界属于「内」，不是「外」）", async () => {
+  const { home, db } = rig();
+  const eight = new Date("2026-11-23T00:00:00Z"); // 北京 08:00 整
+  let seen: string[] = [];
+  await runActivity({
+    db, home, dataRoot: home, now: eight,
+    choose: async (ctx) => { seen = ctx.options.map((o) => o.id); return { id: "rest", why: "x" }; },
+  });
+  assert.ok(seen.includes("look"), "08:00 整点在窗口内，必须可看：" + seen.join(","));
+});
+
+test("回执标题写的是活动的中文名，不是 id（人要看懂）", async () => {
+  const { home, db } = rig();
+  const r = await runActivity({ db, home, dataRoot: home, now: EVENING, choose: fixed("reminisce", "想翻翻") });
+  const mine = listReceipts(home, { limit: 5 }).find((x) => x.id === r.receiptId);
+  assert.ok(mine, "回执要真的写出来");
+  assert.match(mine!.title, /想点什么/, "标题要是人话：" + mine!.title);
 });
