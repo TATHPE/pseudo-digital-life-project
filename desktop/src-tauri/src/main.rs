@@ -239,6 +239,10 @@ fn spawn_watchdog(app: tauri::AppHandle, home: std::path::PathBuf, secrets: Vec<
     std::thread::spawn(move || {
         // 重启冷却：node 起不来时（比如配置坏了）不能每 2.5 秒狂起一次
         let mut last = Instant::now() - Duration::from_secs(30);
+        // 连续两次判死才动手。理由：`healthy()` 是 300ms 的连接超时，机器在跑
+        // 全量测试 / Defender 扫盘时一次探测超时很常见 —— 拿一次抖动去重启，
+        // 会把她正在说的那半句连同这一轮的工具链一起打断。多等 2.5 秒换稳定值得。
+        let mut strikes = 0u32;
         loop {
             std::thread::sleep(Duration::from_millis(2500));
             let dead = {
@@ -252,9 +256,15 @@ fn spawn_watchdog(app: tauri::AppHandle, home: std::path::PathBuf, secrets: Vec<
                     None => true,
                 }
             };
-            if !dead || last.elapsed() < Duration::from_secs(15) {
+            if !dead {
+                strikes = 0;
                 continue;
             }
+            strikes += 1;
+            if strikes < 2 || last.elapsed() < Duration::from_secs(15) {
+                continue;
+            }
+            strikes = 0;
             last = Instant::now();
             shell_note(&home, "WATCHDOG: 后端不在了（子进程退出或端口不通），重启 sidecar");
             {

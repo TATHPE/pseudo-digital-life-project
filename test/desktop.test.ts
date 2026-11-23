@@ -135,6 +135,7 @@ test("H-7 后端守护：就绪之后仍要盯着它，死了自动重起（不�
   assert.ok(readyAt > 0 && spawnAt > readyAt, "守护必须在就绪之后才接手");
 
   // ③ 必须是循环 + 有重启冷却，不能每轮都狂起 sidecar（配置坏了会打转）
+  assert.match(main, /strikes < 2/, "连续两次判死才重启：一次探活抖动不许打断正在进行的对话");
   assert.match(main, /Duration::from_secs\(15\)/, "重启要有冷却");
   assert.match(main, /WATCHDOG: 后端不在了/, "死了要留痕（GUI 只能靠 shell.log 排障）");
   assert.match(main, /WATCHDOG: 后端回来了/, "回来了也要留痕");
