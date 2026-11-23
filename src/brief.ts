@@ -313,6 +313,18 @@ export function buildBrief(input: BriefInput): BriefOutput {
     : "";
   slots.push({ id: "P19", label: "我不知道的", tokens: estimateTokens(p19), stable: false });
 
+  // P21 我最近看到的（2026-11-23 病史）：observations 全库只有感知层自己读——
+  // 她答「你今天上网看了什么」说「没看。一条都没有」，而她明明记了 2 条
+  // （阮一峰 420 期 notable / 少数派黎曼猜想 odd）。感知层替她看的经历，
+  // 她的对话自我看不见 —— 自我连续性在进程边界断了。「我今天看了什么」
+  // 是当下自传，不是检索题；近 24h 的 observations 直接进简报。
+  const si = (input.sights ?? []).slice(0, 3);
+  const p21 = si.length
+    ? "【我最近看到的】（近一天我的感知经历；问起来这就是我的回答，别再说没看过）" +
+      String.fromCharCode(10) + si.join(String.fromCharCode(10))
+    : "";
+  slots.push({ id: "P21", label: "我最近看到的", tokens: estimateTokens(p21), stable: false });
+
   // @seam SEAM-01 三路里的第一路（提示词侧；全块见 src/transport.ts）。
   // P20 怎么说话（2026-11-05）：正文只放结论。
   // 之前她常把过程写进正文（“先跑一条 curl…报错了…再换一种…”），用户看到的就是流水账，
@@ -340,14 +352,15 @@ export function buildBrief(input: BriefInput): BriefOutput {
     { id: "P12", text: p12 }, { id: "P13", text: p13 }, { id: "P14", text: p14 },
     { id: "P15", text: p15 }, { id: "NO_FAKE_ACK", text: NO_FAKE_ACK },
     { id: "P16", text: p16 }, { id: "P17", text: p17 }, { id: "P18", text: p18 },
-    { id: "P19", text: p19 },
+    { id: "P19", text: p19 }, { id: "P21", text: p21 },
   ];
   const assemble = () => {
     const body = parts.filter((x) => x.text).map((x) => x.text).join("\n\n");
     return [prefixText, body, p11].filter(Boolean).join("\n\n");
   };
   // 先丢装饰性 / 可重算的槽，最后才动与回答直接相关的线头、增量、状态。
-  const DROP_ORDER = ["P18", "P19", "P17", "P16", "P14", "P13", "P12", "P9", "P8", "P7"];
+  // P21（她的感知经历）排在技能索引 P14 之前：她的自传比说明书重要。
+  const DROP_ORDER = ["P18", "P19", "P17", "P16", "P21", "P14", "P13", "P12", "P9", "P8", "P7"];
   const droppedSlots: string[] = [];
   let text = assemble();
   for (const id of DROP_ORDER) {

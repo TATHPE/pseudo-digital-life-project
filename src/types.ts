@@ -76,6 +76,9 @@ export interface BriefInput {
   agenda?: string[];
   /** H-b：她对人的理解（每句带依据 id，≤2 条） */
   interpretations?: string[];
+  /** P21：近 24h 的感知经历（observations，≤3 行）——她答「今天看了什么」的直接素材。
+   *  2026-11-23 病史：observations 只有感知层自己读，她答「没看」而她明明记过 2 条。 */
+  sights?: string[];
   /**
    * 我现在的权限（P15）：preset + super + 一句话"能做什么"。
    * 不加这个，她不知道自己能不能跑命令 —— 于是遇到能做的事也会说"我不能"。

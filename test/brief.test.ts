@@ -68,9 +68,25 @@ test("不变量 3：槽位固定且有序（P1–P11 + 她自己的 P12/P13）�
   // P16「我能看到多少」：她自己的容量，同样放易变区
   // P19「我还不知道的」：记忆缺口，一天最多一次（2026-11-04）
   // P20「怎么说」：正文只放结论，过程别混进来（2026-11-05，稳定槽）
+  // P21「我最近看到的」：近 24h 感知经历进简报——她答「今天看了什么」不再说「没看」（2026-11-23）
   assert.deepEqual(r.slots.map((s) => s.id),
-    ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P12", "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P20", "P11"]);
+    ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10", "P12", "P13", "P14", "P15", "P16", "P17", "P18", "P19", "P21", "P20", "P11"]);
   assert.deepEqual(r.slots.filter((s) => s.stable).map((s) => s.id), ["P1", "P2", "P3", "P4", "P20"]);
+});
+
+test("P21 我最近看到的：近 24h observations 进简报，空时占位不出现文本（2026-11-23）", () => {
+  const withSight = buildBrief(base({
+    sights: ["- [notable] 网页「阮一峰周刊」更新到第 420 期 —— 值得之后细看"],
+  }));
+  const p21 = withSight.slots.find((s) => s.id === "P21");
+  assert.ok(p21 && p21.tokens > 0, "有感知经历时 P21 占位且有内容");
+  assert.ok(withSight.text.includes("我最近看到的"));
+  assert.ok(withSight.text.includes("阮一峰周刊"));
+  const empty = buildBrief(base());
+  const p21e = empty.slots.find((s) => s.id === "P21");
+  assert.ok(p21e, "空内容也占位（不变量 3）");
+  assert.equal(p21e.tokens, 0);
+  assert.ok(!empty.text.includes("我最近看到的"), "没经历就不放空标题");
 });
 
 test("confidence 四态（01 §6.2）", () => {
