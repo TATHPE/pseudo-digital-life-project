@@ -46,14 +46,33 @@ fn shell_log(home: &std::path::Path, msg: &str) {
     }
 }
 
+/// Windows：给子进程加 `CREATE_NO_WINDOW`，不要弹控制台窗口。
+///
+/// 这不是"美观"问题。`node` / `taskkill` 都是**控制台子系统**程序，由 GUI 进程（壳）启动时，
+/// Windows 会先给它新建一个控制台 —— 用户屏幕上就是"一个黑框闪一下"。
+/// 2026-11-27 用户报"闪窗"，查下来三个来源全在这一层：
+///   ① 托盘两个菜单项（暂停/继续心跳、导出备份）spawn node；
+///   ② 这里停 sidecar 的 taskkill（退出应用时一次、**守护线程每次重启后端也一次**）；
+///   ③ 计划任务每 30 分钟跑 tick.bat（那是 cmd 侧的，见 tick-hidden.vbs）。
+#[cfg(windows)]
+pub fn no_window(cmd: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000);
+}
+
 /// 从 exe 所在目录一路向上找项目根（看见 `src/cli/jingjing.ts` 就算到）。
 /// 双击 exe 时 cwd 是 exe 目录，相对路径的 node 脚本会找不到 —— 所以必须显式指定。
-fn find_project_root() -> Option<std::path::PathBuf> {
+pub fn find_project_root() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let mut dir = exe.parent()?;
     for _ in 0..8 {
         if dir.join("src").join("cli").join("jingjing.ts").exists() {
             return Some(dir.to_path_buf());
+        }
+        // 安装布局：exe 在 PDLP\ 下，代码在 PDLP\app\ 下（2026-11-27 加：--tick 模式
+        // 没有 AppHandle，走不到 bundled_app_dir 的 JJ_PROJECT_ROOT 兜底）
+        if dir.join("app").join("src").join("cli").join("jingjing.ts").exists() {
+            return Some(dir.join("app"));
         }
         // 也认 JJ_PROJECT_ROOT 这种显式指定
         if let Ok(p) = std::env::var("JJ_PROJECT_ROOT") {
@@ -162,11 +181,14 @@ impl Sidecar {
                 // 端口/令牌现从 .desk.json 取：启动很慢或超时后才就绪时 self.port 可能没赋值。
                 let (port, token) = read_desk(&self.home).unwrap_or((self.port, String::new()));
                 let _ = settle_shutdown(&port, &token);
-                let _ = Command::new("taskkill")
-                    .args(["/PID", &pid.to_string(), "/T", "/F"])
+                // CREATE_NO_WINDOW：不加的话，退出应用和**守护重启**各闪一次黑框
+                // （2026-11-27 用户报"闪窗"的第三个来源）
+                let mut tk = Command::new("taskkill");
+                tk.args(["/PID", &pid.to_string(), "/T", "/F"])
                     .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
+                    .stderr(Stdio::null());
+                no_window(&mut tk);
+                let _ = tk.status();
             }
             #[cfg(not(windows))]
             {

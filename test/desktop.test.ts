@@ -143,3 +143,33 @@ test("H-7 后端守护：就绪之后仍要盯着它，死了自动重起（不�
   // ④ 重启后要把面板带到新端口；不能用 maybe_navigate（它有一次性 CAS，只准换一次页）
   assert.match(main, /fn navigate_now\(/, "重启后需要能再换一次页");
 });
+
+test("H-8 不许闪窗：所有控制台子进程都要带 CREATE_NO_WINDOW / windowsHide", () => {
+  // 2026-11-27 用户报「闪窗」。三类控制台子系统进程由 GUI 壳启动时，Windows
+  // 会先给它们新建一个控制台 —— 屏幕上就是黑框闪一下。这条把"每个都加了标志"钉住，
+  // 免得以后加新 spawn 时又漏一个（Node 侧同理：windowsHide）。
+  const main = read("src/main.rs");
+  const side = read("src/sidecar.rs");
+
+  // ① Rust：隐藏窗口收敛成一个函数，三处调用点都要用
+  assert.match(side, /pub fn no_window\(/, "要有统一的 CREATE_NO_WINDOW 封装");
+  assert.match(side, /creation_flags\(0x0800_0000\)/, "0x0800_0000 = CREATE_NO_WINDOW");
+  // 必须匹配"真正在跑的那一行"，不能匹配到注释里的同名字符串
+  // （第一版写成 /no_window\(&mut tk\)/，把 // no_window(&mut tk) 也算命中 —— 反向验证才发现的假绿）
+  assert.match(side, /let mut tk = Command::new\("taskkill"\);[\s\S]{0,300}^\s*no_window\(&mut tk\);\s*$/m, "taskkill 必须加（退出应用/守护重启各一次）");
+  assert.match(main, /fn spawn_cli\(/, "托盘动作要走统一的 spawn_cli");
+  const traySpawn = main.slice(main.indexOf("fn spawn_cli"), main.indexOf("fn spawn_cli") + 800);
+  assert.match(traySpawn, /current_dir/, "托盘动作必须设 cwd（原来没有 → 进程根本起不来）");
+  assert.match(traySpawn, /env\("JJ_HOME"/, "托盘动作必须设 JJ_HOME");
+  assert.match(traySpawn, /^\s*sidecar::no_window\(&mut c\);\s*$/m, "托盘动作必须隐藏窗口（同样只认非注释行）");
+  assert.ok(!/Command::new\(node_bin\(\)\)\s*\n?\s*\.args\(\["src\/cli/.test(main), "不许再有裸 spawn 跑 CLI");
+
+  // ② 宿主兜底：任务动作是壳的 --tick，不是 .bat（.bat 必闪）
+  assert.match(main, /"--tick"/, "壳要支持 --tick");
+  assert.match(main, /fn run_tick\(/, "要有 run_tick");
+  const tick = main.slice(main.indexOf("fn run_tick"), main.indexOf("fn run_tick") + 1200);
+  assert.match(tick, /standing", "tick"/, "跑的就是 standing tick");
+  assert.ok(!/tauri::Builder/.test(tick), "run_tick 不初始化 Tauri（否则会建窗口）");
+  assert.match(main, /fn tick_node\(/, "--tick 要自己找 node（不初始化 Tauri 就没人设 JJ_NODE）");
+  assert.match(main.slice(main.indexOf("fn tick_node"), main.indexOf("fn tick_node") + 600), /node"\)\.join\("node\.exe"\)/, "优先用安装目录自带的 node 24");
+});

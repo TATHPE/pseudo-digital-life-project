@@ -445,16 +445,16 @@ pub fn run() {
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&toggle, &open_dir, &export, &quit])?;
 
+            // 托盘动作要跑 CLI：把 home 带进闭包（on_menu_event 要求 'static）
+            let tray_home = home.clone();
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, ev| match ev.id.as_ref() {
+                .on_menu_event(move |app, ev| match ev.id.as_ref() {
                     "toggle" => {
                         // 只调 CLI，不碰数据库（壳不该理解记忆）
-                        let _ = std::process::Command::new(node_bin())
-                            .args(["src/cli/jingjing.ts", "beat", "--toggle"])
-                            .spawn();
+                        spawn_cli(&["src/cli/jingjing.ts", "beat", "--toggle"], &tray_home);
                     }
                     "open_dir" => {
                         if let Ok(h) = app.path().app_data_dir() {
@@ -462,9 +462,7 @@ pub fn run() {
                         }
                     }
                     "export" => {
-                        let _ = std::process::Command::new(node_bin())
-                            .args(["src/cli/jingjing.ts", "export"])
-                            .spawn();
+                        spawn_cli(&["src/cli/jingjing.ts", "export"], &tray_home);
                     }
                     "quit" => {
                         // 退出前先杀 sidecar：否则 Node 会活着，下次启动端口占用
@@ -528,8 +526,91 @@ pub fn node_bin() -> String {
     std::env::var("JJ_NODE").unwrap_or_else(|_| "node".to_string())
 }
 
+/// 托盘动作要跑 CLI：**cwd + JJ_HOME + 不弹控制台**，三件缺一不可。
+///
+/// 原来这两处是 `Command::new(node_bin()).args([...]).spawn()`，三件全缺：
+///   · 没设 cwd —— exe 的 cwd 是 `D:\Apps\PDLP`，相对路径 `src/cli/jingjing.ts` 在那儿
+///     不存在，进程根本起不来；而 `let _ =` 把错误吞了，所以"暂停/继续心跳"和
+///     "导出备份"点了没反应，也从来没人发现（2026-11-27 查闪窗时顺出来的）；
+///   · 没设 JJ_HOME —— 就算起来，也会读错数据目录；
+///   · 没加 CREATE_NO_WINDOW —— 起来就先闪一个黑框。
+fn spawn_cli(args: &[&str], home: &std::path::Path) {
+    let mut c = std::process::Command::new(node_bin());
+    c.args(args).env("JJ_HOME", home);
+    if let Some(root) = sidecar::find_project_root() {
+        c.current_dir(root);
+    }
+    #[cfg(windows)]
+    sidecar::no_window(&mut c);
+    match c.spawn() {
+        Ok(_) => shell_note(home, &format!("托盘动作: {}", args.join(" "))),
+        Err(e) => shell_note(home, &format!("托盘动作起不来（{}）: {}", args.join(" "), e)),
+    }
+}
+
 fn main() {
+    // 宿主兜底：计划任务每 30 分钟调 `jingjing-desktop.exe --tick --home <数据目录>`。
+    //
+    // 为什么由壳来跑这一趟（2026-11-27）：
+    //   任务计划直接指 .bat 时，Windows 为它起一个 cmd 控制台 —— 每 30 分钟闪一次黑框，
+    //   而 Task Scheduler 的 "Hidden" 只藏任务列表、不藏窗口。
+    //   这个 exe 是 **GUI 子系统**（文件头 `windows_subsystem = "windows"`），启动时
+    //   根本不创建控制台，所以它来做"跑一次 tick 就退"最省事，也不用 VBS/PowerShell
+    //   这类会被安全策略拦的中间层。
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--tick") {
+        std::process::exit(run_tick(&args));
+    }
     run();
+}
+
+/// `--tick` 用的 node：`JJ_NODE` > 安装目录自带的 `node\node.exe` > PATH。
+///
+/// 必须优先用自带那个：系统 node 可能是 22，而本项目要 **>= 24**（`node:sqlite`
+/// 在 22 还是实验性，warning 会污染输出、行为也可能不对）。正常启动路径由
+/// `bundled_app_dir` 设好 `JJ_NODE`，但 `--tick` **不初始化 Tauri**，所以得自己找。
+fn tick_node() -> String {
+    if let Ok(n) = std::env::var("JJ_NODE") {
+        if !n.is_empty() { return n; }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let cand = dir.join("node").join("node.exe");
+            if cand.exists() { return cand.to_string_lossy().to_string(); }
+        }
+    }
+    "node".to_string()
+}
+
+/// `--tick`：跑一次 standing tick 就退，**不初始化 Tauri**（不建窗口、不建托盘）。
+/// 退出码原样带走 —— `1` 表示"有常驻指令被自动停用"，那是给人看的信号，别吞掉。
+fn run_tick(args: &[String]) -> i32 {
+    let home = args
+        .windows(2)
+        .find(|w| w[0] == "--home")
+        .map(|w| std::path::PathBuf::from(&w[1]))
+        .or_else(|| std::env::var("JJ_HOME").ok().map(std::path::PathBuf::from));
+    let Some(home) = home else {
+        // GUI 进程没有 stdout，只能靠 shell.log 留痕
+        return 2;
+    };
+    let mut c = std::process::Command::new(tick_node());
+    c.args(["src/cli/jingjing.ts", "standing", "tick"]).env("JJ_HOME", &home);
+    if let Some(root) = sidecar::find_project_root() {
+        c.current_dir(root);
+    } else {
+        shell_note(&home, "--tick: 找不到项目根（src/cli/jingjing.ts）");
+        return 3;
+    }
+    #[cfg(windows)]
+    sidecar::no_window(&mut c);
+    match c.status() {
+        Ok(s) => s.code().unwrap_or(1),
+        Err(e) => {
+            shell_note(&home, &format!("--tick 起不来: {e}"));
+            1
+        }
+    }
 }
 
 #[cfg(test)]
