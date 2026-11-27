@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { bigramText } from "./text.ts";
 import { paramsFor, recompute, reconsolidate, weight, w0FromImportance, isKnownKind, isReadingKind, type Layer, type Stage } from "./decay.ts";
 import { logWeightChange } from "./weighthistory.ts";
+import { transaction } from "./db.ts";
 
 export interface NewMemory {
   layer: Layer; kind: string; text: string;
@@ -47,7 +48,7 @@ export interface MemoryRow {
 //   I4 未知 kind 的回落必须记 unknown_kind 事件（静默回落 = 填错永远无人发现）。
 //
 // 改前必跑：node --test test/decay.test.ts test/reweight.test.ts test/weighthistory.test.ts test/surface.test.ts test/nightly.test.ts
-export function remember(db: DatabaseSync, m: NewMemory): number {
+function rememberInner(db: DatabaseSync, m: NewMemory): number {
   const now = (m.now ?? new Date()).toISOString();
   const p = paramsFor(m.kind);
   // D-1：契约层不允许存不可信来源。
@@ -103,6 +104,26 @@ export function remember(db: DatabaseSync, m: NewMemory): number {
   return id;
 }
 
+/** 单条记忆写入：memories/FTS/向量/事件要么一起成功，要么整体回滚。 */
+export function remember(db: DatabaseSync, m: NewMemory): number {
+  return transaction(db, () => rememberInner(db, m));
+}
+
+/** 批量写入（基准/导入）：整批一个事务，避免逐条提交。 */
+export function rememberMany(db: DatabaseSync, items: readonly NewMemory[]): number[] {
+  return transaction(db, () => items.map((m) => rememberInner(db, m)));
+}
+
+/** 模型/工具写入前的精确去重仲裁：同一正文已有 active 条目就沿用旧 id。 */
+export function rememberWithArbitration(db: DatabaseSync, m: NewMemory): { id: number; duplicate: boolean } {
+  return transaction(db, () => {
+    const old = db.prepare("SELECT id FROM memories WHERE status='active' AND text=? ORDER BY id ASC LIMIT 1")
+      .get(m.text) as { id: number } | undefined;
+    if (old) return { id: Number(old.id), duplicate: true };
+    return { id: rememberInner(db, m), duplicate: false };
+  });
+}
+
 export function getRow(db: DatabaseSync, id: number): MemoryRow | undefined {
   return db.prepare(`SELECT id,layer,kind,text,weight,stage,recall_count,last_decay_at,w0,
     importance,sensitivity,taint,created_at,embedding FROM memories WHERE id=?`).get(id) as MemoryRow | undefined;
@@ -119,13 +140,13 @@ export function getRow(db: DatabaseSync, id: number): MemoryRow | undefined {
  *
  * 时间比较一律走 julianday（18 §5.2）：库里 `...Z` 与 `...+08:00` 混存，字符串比较会判错。
  */
-export function openContracts(db: DatabaseSync, now: Date, limit = 15): Array<{ id: number; text: string }> {
+export function openContracts(db: DatabaseSync, now: Date, limit = 15): Array<{ id: number; text: string; sensitivity: "local_only" | "shareable"; taint: "trusted" | "external" }> {
   return db.prepare(
-    `SELECT id,text FROM memories
+    `SELECT id,text,sensitivity,taint FROM memories
       WHERE layer='contract' AND status='active'
         AND (valid_to IS NULL OR julianday(valid_to) > julianday(?))
       ORDER BY importance DESC, id ASC LIMIT ?`,
-  ).all(now.toISOString(), limit) as Array<{ id: number; text: string }>;
+  ).all(now.toISOString(), limit) as Array<{ id: number; text: string; sensitivity: "local_only" | "shareable"; taint: "trusted" | "external" }>;
 }
 
 // @seam SEAM-04 面：唯一合法调用点在 server.ts /api/say 尾部（真进了装配块的 id 才算「被想起」；全块见本文件 remember 上方）。
@@ -218,7 +239,7 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
  * 人类改正文也必须留 **pre-image**（改前/改后的哈希 + 谁改的），
  * 这样"这句话什么时候变的"永远查得到。
  */
-export function updateMemoryText(
+function updateMemoryTextInner(
   db: DatabaseSync, id: number, text: string, by: string, now = new Date(),
   /**
    * 改完正文要一起重算向量（可选）：**正文与向量必须同一次写**。
@@ -262,13 +283,21 @@ export function updateMemoryText(
   return { ok: true, changed: true };
 }
 
+/** 改正文：正文、FTS、事件、向量同事务。 */
+export function updateMemoryText(
+  db: DatabaseSync, id: number, text: string, by: string, now = new Date(),
+  embedding?: Float32Array | null,
+): { ok: true; changed: boolean } {
+  return transaction(db, () => updateMemoryTextInner(db, id, text, by, now, embedding));
+}
+
 /**
  * 改元数据（E-5 的另一半）：模型/规则可以改这些，但**改不了正文**。
  * 白名单是硬的：传 text/bigram 进来直接拒。
  */
 const META_FIELDS = new Set(["stage", "weight", "w0", "importance", "valid_to", "superseded_by", "status", "sensitivity", "taint", "scored_by"]);
 
-export function patchMemoryMeta(
+function patchMemoryMetaInner(
   db: DatabaseSync, id: number, patch: Record<string, unknown>, by: string, now = new Date(),
 ): { ok: true; applied: string[] } {
   const keys = Object.keys(patch);
@@ -301,6 +330,13 @@ export function patchMemoryMeta(
     });
   }
   return { ok: true, applied: keys };
+}
+
+/** 改元数据：UPDATE 与审计事件同事务。 */
+export function patchMemoryMeta(
+  db: DatabaseSync, id: number, patch: Record<string, unknown>, by: string, now = new Date(),
+): { ok: true; applied: string[] } {
+  return transaction(db, () => patchMemoryMetaInner(db, id, patch, by, now));
 }
 
 /**

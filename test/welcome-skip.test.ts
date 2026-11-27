@@ -44,7 +44,8 @@ test("单步跳过只走专用接口，不再误调 run（2026-11-19）", () => 
   const NB = readFileSync(new URL("../src/web/welcome.ts", import.meta.url), "utf8");
   assert.ok(NB.includes("action:'skipStep'"), "前端必须发 skipStep，不能是 run+confirm");
   assert.ok(!NB.includes("action:'run',step:step,confirm:true"), "旧的假跳过不能残留");
-  assert.ok(NB.includes("data-theme='hermes'"), "hermes 主题也要在引导页定义");
+  assert.ok(NB.includes("--accent:#7de2d1"), "引导页跟随 Night Garden 荧光青");
+  assert.ok(!NB.includes("data-theme='daylight'") && !NB.includes("data-theme='hermes'"), "旧主题分支要从引导页移除");
   assert.ok(NB.includes("id='morebtn'"), "破坏性操作收进「更多」菜单");
   assert.ok(NB.includes("aria-live='polite'"), "状态变化要能播报给读屏");
 });

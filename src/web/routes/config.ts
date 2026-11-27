@@ -9,7 +9,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
-import { readFileConfig, writeFileConfig, resolveConfig, configSources, normalizeAgentName, UI_THEMES } from "../../configfile.ts";
+import { readFileConfig, writeFileConfig, resolveConfig, configSources, normalizeAgentName, normalizeTheme, UI_THEMES } from "../../configfile.ts";
 import { ttsPatch, visionPatch, cfgGroupsPatch, rawPatch, rawView } from "../../config-custom.ts";
 import { lastPreflight, preflight } from "../../preflight.ts";
 import { capabilities, type Capabilities } from "../../capabilities.ts";
@@ -89,7 +89,7 @@ export async function handleConfig(ctx: ConfigCtx): Promise<boolean> {
         const ui = readFileConfig(deps.home).ui ?? {};
         json(res, 200, {
           splash: boot.splashMode(ui),
-          theme: UI_THEMES.includes(ui.theme ?? "") ? (ui.theme as string) : "carbon",
+          theme: normalizeTheme(ui.theme),
           modes: boot.SPLASH_MODES,
           shell: ui.shell === "classic" ? "classic" : "notebook",
           shells: ["classic", "notebook"],

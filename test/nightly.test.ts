@@ -179,6 +179,26 @@ test("抽取失败：不炸、留 note、游标**不**推进（丢了就找不�
   assert.equal(r.cursorTo, null, "失败必须留在原地，下轮重试");
 });
 
+test("同轮后窗口失败：前窗口候选也不落库", async () => {
+  const home = H();
+  const inbox = seed(home, ["第一件事值得记住", "第二件事值得记住"]);
+  const d = openDb(join(home, "m.db"));
+  let calls = 0;
+  const r = await runNightly({
+    db: d.db, inboxDir: inbox, home, embedder: emb, windowSize: 1, rounds: 1,
+    extract: async () => {
+      calls++;
+      if (calls === 1) return JSON.stringify({ facts: [{ kind: "episode", layer: "narrative", subject: "审计", text: "第一件事值得记住", salience: 0.5, reason: "审计", quote: "第一件事值得记住" }] });
+      throw new Error("E_EXTRACT: 第二窗口失败");
+    },
+    now: new Date("2026-10-28T23:00:00Z"),
+  });
+  assert.equal(calls, 2);
+  assert.equal(r.added, 0);
+  assert.equal(r.cursorTo, null);
+  assert.equal(d.db.prepare("SELECT count(*) n FROM memories").get()!.n, 0, "同轮失败不许留下半批记忆");
+});
+
 test("夜间也会衰减：老记忆权重要被重算", async () => {
   const home = H();
   const inbox = seed(home, ["一句"]);

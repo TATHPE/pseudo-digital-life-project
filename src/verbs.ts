@@ -65,7 +65,7 @@ const MAX_READ = 64 * 1024;
 const maxList = 200;
 
 import { search, searchDocs } from "./retrieve.ts";
-import { remember } from "./store.ts";
+import { rememberWithArbitration } from "./store.ts";
 import { createProposal } from "./proposals.ts";
 import { sanitizedEnv } from "./grant.ts";
 import { safePath } from "./pathsafe.ts";
@@ -233,16 +233,17 @@ export const verbs: VerbDef[] = [
       const kind = reading ? "reading" : String(a.kind ?? (layer === "contract" ? "promise" : "episode"));
       const text = String(a.text ?? "").slice(0, 2000);
       const emb = ctx.embedder ? (await ctx.embedder.embed([text]))[0] ?? null : null;
-      const id = remember(ctx.db, {
+      const saved = rememberWithArbitration(ctx.db, {
         layer: reading ? "narrative" : layer,
         kind, text, embedding: emb, now: ctx.now(),
         // 读来的默认 local_only：书里的原文不该顺手发给云端（要用再显式放宽）
         sensitivity: reading ? "local_only" : "shareable",
         ...(reading ? { sourceKind: "doc" as const, sourceRef: String(a.source ?? "reading").slice(0, 200), scoredBy: "tool:memory.remember:reading" } : { scoredBy: "tool:memory.remember" }),
       });
+      const id = saved.id;
       return reading
-        ? `已记住（读来的，不是经历）[mem:${id}]（narrative/reading）`
-        : `已记住 [mem:${id}]（${layer}/${kind}）`;
+        ? `已记住（读来的，不是经历）[mem:${id}]（narrative/reading）${saved.duplicate ? "（沿用已有记忆）" : ""}`
+        : `已记住 [mem:${id}]（${layer}/${kind}）${saved.duplicate ? "（沿用已有记忆）" : ""}`;
     },
   },
   {

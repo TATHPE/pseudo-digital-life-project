@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { openDb, selfCheck, meta, setMeta } from "../db.ts";
-import { remember, tickDecay, getRow, reweightAll } from "../store.ts";
+import { remember, rememberMany, tickDecay, getRow, reweightAll } from "../store.ts";
 import { search } from "../retrieve.ts";
 import { at } from "../assert.ts";
 import { createEmbedder, fakeEmbed } from "../embed.ts";
@@ -107,9 +107,7 @@ async function benchInner(rows: number, mode: "real" | "worst"): Promise<void> {
   const text = (i: number) => (mode === "real" ? realCorpus(i) : `${at(TEMPLATES, i % TEMPLATES.length)} #${i}`);
 
   const t0 = performance.now();
-  d.db.exec("BEGIN");
-  for (let i = 0; i < rows; i++) remember(d.db, { layer: "narrative", kind: "episode", text: text(i), embedding: fakeEmbed(text(i)) });
-  d.db.exec("COMMIT");
+  rememberMany(d.db, Array.from({ length: rows }, (_, i) => ({ layer: "narrative" as const, kind: "episode", text: text(i), embedding: fakeEmbed(text(i)) })));
   const insertMs = Math.round(performance.now() - t0);
 
   const emb = createEmbedder("fake");
@@ -337,7 +335,7 @@ async function main(): Promise<void> {
         } catch { return false; }
       };
 
-      const getChat = () => {
+      const getChat = (turnMode?: "chat" | "work") => {
         const c = getConfig();
         const ks: Record<string, string> = {};
         for (const p of ["deepseek", "anthropic", "openai"] as Provider[]) { const k = store.get(p); if (k) ks[p] = k; }
@@ -361,7 +359,7 @@ async function main(): Promise<void> {
           // 3000 是「一整轮说清楚」的量；再长的回答本来也该分轮。
           // 工作模式：单轮输出放宽到 6000（连着干活时 3000 常在编号列表中间截断）
           containsMemory: false, purpose: "agent",
-          maxTokens: (() => { try { return resolveConfig(HOME).mode === "work" ? 6000 : 3000; } catch { return 3000; } })(), tools,
+          maxTokens: turnMode === "work" ? 6000 : 3000, tools,
         });
       };
 
@@ -586,37 +584,32 @@ async function main(): Promise<void> {
               (r.message ? ` → ${r.message.slice(0, 40)}` : ""));
           }).catch((e) => console.log("[beat] error", String(e).slice(0, 120)));
         }, 60_000);
-        // 常驻指令调度（D-3 修正，2026-11-21 病史）：tick 原本只等外部任务计划来调，
-        // 没人挂计划就是死单（morning-look 挂了整晚一次没跑）。挂进心跳分支：
-        // 她醒着（beat 开），到点的 standing 每 5 分钟被 tick 一轮；她睡着，世界错过就
-        // 错过——这正是她的时间感。子进程跑：tick 崩了不倒 serve，且完全复用 tick 的
-        // 授权窗口/回执/配额实现（零逻辑重复）。isDue「到点持续 due」→ 晚开机自动补跑。
-        let standingBusy = false;
-        setInterval(() => {
-          if (standingBusy) return;
-          standingBusy = true;
-          const child = spawn(process.execPath, [process.argv[1]!, "standing", "tick"], {
-            cwd: process.cwd(), env: { ...process.env, JJ_HOME: HOME }, windowsHide: true, stdio: "ignore",
-          });
-          const done = () => { standingBusy = false; };
-          child.once("exit", done);
-          child.once("error", done);
-        }, 5 * 60_000);
-        // 她自己的日子（2026-11-22 活动自由）：每 30 分钟给一次机会，**做不做由她定**。
-        // 与 standing 同样走子进程：崩了不倒 serve，且完整复用 `activity run` 的装配
-        // （模型 chooser + 感知 sampler），这里不复制任何门禁逻辑 —— 门禁在 activity.ts 里。
-        let activityBusy = false;
-        setInterval(() => {
-          if (activityBusy) return;
-          activityBusy = true;
-          const child = spawn(process.execPath, [process.argv[1]!, "activity", "run"], {
-            cwd: process.cwd(), env: { ...process.env, JJ_HOME: HOME }, windowsHide: true, stdio: "ignore",
-          });
-          const done = () => { activityBusy = false; };
-          child.once("exit", (code) => { done(); if (code) console.log(`[activity] exit ${code}`); });
-          child.once("error", done);
-        }, 30 * 60_000);
       }
+      // 常驻指令调度：与「主动开口」开关无关。桌面在跑就由 serve 自管，宿主任务计划只在她没醒时兜底。
+      // 子进程跑：tick 崩了不倒 serve，且完整复用授权窗口/回执/配额实现。isDue 到点持续 due，晚开机自动补跑。
+      let standingBusy = false;
+      setInterval(() => {
+        if (standingBusy) return;
+        standingBusy = true;
+        const child = spawn(process.execPath, [process.argv[1]!, "standing", "tick"], {
+          cwd: process.cwd(), env: { ...process.env, JJ_HOME: HOME }, windowsHide: true, stdio: "ignore",
+        });
+        const done = () => { standingBusy = false; };
+        child.once("exit", done);
+        child.once("error", done);
+      }, 5 * 60_000);
+      // 她自己的日子：同样独立于心跳开关；每 30 分钟给一次机会，做不做由她定。
+      let activityBusy = false;
+      setInterval(() => {
+        if (activityBusy) return;
+        activityBusy = true;
+        const child = spawn(process.execPath, [process.argv[1]!, "activity", "run"], {
+          cwd: process.cwd(), env: { ...process.env, JJ_HOME: HOME }, windowsHide: true, stdio: "ignore",
+        });
+        const done = () => { activityBusy = false; };
+        child.once("exit", (code) => { done(); if (code) console.log(`[activity] exit ${code}`); });
+        child.once("error", done);
+      }, 30 * 60_000);
       return;
     }
     case "config": {

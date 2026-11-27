@@ -28,205 +28,18 @@ export const NOTEBOOK = `<!doctype html>
 <style>
 :root{
   color-scheme:dark;
-  --void:#0b0e0b;--ink:#f2f7f8;--dim:#b9c6c9;--dim2:#7d8b8f;
-  --line:rgba(233,240,242,.30);--line-dim:rgba(233,240,242,.10);
-  --cyan:#0f7c74;--amber:#c9a227;--fade:#8f9799;   /* 深底上琥珀要够亮：8.02:1 */
-  /* 叠加层：深色底上是白雾，浅色底上要反过来，否则一片隐形 */
-  --tint1:rgba(233,240,242,.015);--tint2:rgba(233,240,242,.03);--tint3:rgba(233,240,242,.05);
-  --ok:#3f7a3a;--warn:#8a6d1f;--err:#a8423a;
-  /* 危险动作与遮罩：以前散在各处硬写，现在收进 token（2026-11-07 a11y/主题审计 P2） */
-  --danger:#7a3b36;--danger-fg:#d08a85;--scrim:rgba(5,7,6,.9);--modal-scrim:rgba(0,0,0,.62);
+  --void:#0d1714;--surface:#f2efe6;--rail-bg:#101c18;--ink:#e8eee9;--dim:#9fb0a8;--dim2:#7f958a;
+  --line:rgba(125,226,209,.20);--line-dim:rgba(125,226,209,.09);
+  --cyan:#7de2d1;--amber:#e8b85d;--fade:#8fa79b;
+  --tint1:rgba(125,226,209,.025);--tint2:rgba(125,226,209,.055);--tint3:rgba(125,226,209,.10);
+  --ok:#79c69a;--warn:#8a6d1f;--err:#d4776a;
+  --danger:#8a4a44;--danger-fg:#e09a94;--scrim:rgba(5,12,9,.86);--modal-scrim:rgba(0,0,0,.58);
+  --shadow:0 12px 30px rgba(2,10,7,.16);
   --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
   --sans:"HarmonyOS Sans SC","PingFang SC","Noto Sans SC","Source Han Sans SC","Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
-  /* 版式基准：两套完全一致，按 Hermes 来（2026-11-06） */
-  --measure:1120px;  /* 容器宽 */
-  --prose:720px;     /* 正文列：约 50 字/行 */
-  --rail:248px;   /* 左栏宽度：两套主题一致（2026-11-06 用户要求） */
+  --measure:1120px;--prose:720px;--rail:220px;
 }
-/* ── 主题（2026-11-06）─────────────────────────────────────
-   默认 = 记录本（黑白、紧凑、660 正文宽）
-   hermes = 借 Hermes-CN-Desktop 的浅色底：纸白 + 墨黑、12.5/1.75、248 侧栏、容器 1120 / 正文 720
-   只换变量与版式，结构不动 —— 切换靠 <html data-theme>，不刷新页面。 */
-html[data-theme="hermes"]{
-  color-scheme:light;
-  /* 纸白 + 墨黑：Hermes 是浅色底，不是深色底换个灰 */
-  --void:#fbfbf9;--ink:#0a0b0c;--dim:#33393c;--dim2:#5a6165;
-  --line:rgba(23,25,26,.22);--line-dim:rgba(23,25,26,.09);
-  --cyan:#0f7c74;--amber:#8a6d1f;--fade:#6f777a;
-  --ok:#3f7a3a;--warn:#8a6d1f;--err:#a8423a;
-  --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
-  --sans:"Inter","HarmonyOS Sans SC","PingFang SC","Noto Sans SC",system-ui,sans-serif;
-  --lh:1.75;
-  /* 浅色底上的叠加层是**墨雾**，不是白雾 */
-  --tint1:rgba(23,25,26,.02);--tint2:rgba(23,25,26,.035);--tint3:rgba(23,25,26,.06);
-  --danger:#a8423a;--danger-fg:#a8423a;--scrim:rgba(251,251,249,.92);--modal-scrim:rgba(23,25,26,.28);
-}
-/* 版式差异：左栏 248（Hermes 的 sidebar 宽） */
-/* 正文别跟着容器一起变宽：容器 1120 / 正文 720 */
-html[data-theme="hermes"] .nb-greet{font-size:22px;font-weight:600;letter-spacing:-.01em}
-html[data-theme="hermes"] .nb-sec{letter-spacing:.18em}
-html[data-theme="hermes"] .nb-e .g .w{letter-spacing:.1em}
-/* 浅色下代码块与表格的底要更实一点，不然像没渲染 */
-html[data-theme="hermes"] .nb-say pre{background:var(--tint2)}
-html[data-theme="hermes"] .md-table th{background:var(--tint2)}
-/* 顶栏与输入区在浅色底上要有一条实线，不然糊在一起 */
-html[data-theme="hermes"] .nb-top{border-bottom-color:var(--line-dim)}
-html[data-theme="hermes"] .nb-composer{border-top:1px solid var(--line-dim)}
-/* 滚动条：浅色底上用墨色滑块 */
-html[data-theme="hermes"] ::-webkit-scrollbar-thumb{background:var(--line-dim)}
-html[data-theme="hermes"] ::-webkit-scrollbar-thumb:hover{background:var(--dim2)}
-/* ── 主流风格两档（2026-11-17 用户决定：向主流 AI Agent 软件对齐，新增主题而非替换）──
-   daylight = 消费级暖白（ChatGPT / Claude 网页版参考）：圆角卡片、留白、无衬线标签
-   carbon   = 深色友好工具级（Cherry Studio / Open WebUI 参考）：深灰表面层次、圆角、去终端味
-   与 ledger/hermes 并存，设置可切。11-06「一套风格明暗两版」的决定对这两档不再适用：
-   它们是**另一套版式语汇**（圆角/卡面/无衬线小标），不只是换色。
-   三处行为签名不动：没有新对话 / 沉默间隔可见 / 醒着+距上次状态行。
-   变量各写各的；版式覆盖只用 :is() 写一遍，结构、数据、接口都不动。
-   **选择器一律带 html 前缀**（2026-11-17 修）：设置页的主题按钮自己也带 data-theme 属性，
-   不带前缀时变量块会命中按钮本身——按钮局部继承「它所代表的那档」的变量，
-   表现为跨主题反色、hermes 缺 --surface 时深底黑字几乎不可读。变量只该落在根元素上。 */
-html[data-theme="daylight"]{
-  color-scheme:light;
-  --void:#f7f6f3;--surface:#ffffff;--rail-bg:#efede8;
-  --ink:#202123;--dim:#55575a;--dim2:#83858a;
-  --line:rgba(32,33,35,.16);--line-dim:rgba(32,33,35,.08);
-  --cyan:#b4533f;--amber:#9a6b1f;--fade:#9a9c9e;
-  --tint1:rgba(32,33,35,.025);--tint2:rgba(32,33,35,.045);--tint3:rgba(32,33,35,.075);
-  --ok:#3f7a3a;--warn:#8a6d1f;--err:#a8423a;
-  --danger:#a8423a;--danger-fg:#a8423a;--scrim:rgba(247,246,243,.92);--modal-scrim:rgba(32,33,35,.32);
-  --shadow:0 1px 2px rgba(32,33,35,.05);
-  --mono:var(--sans);
-}
-html[data-theme="carbon"]{
-  color-scheme:dark;
-  --void:#1b1c1e;--surface:#232427;--rail-bg:#17181a;
-  --ink:#e8e8e6;--dim:#b0b0ae;--dim2:#8a8a88;
-  --line:rgba(232,232,230,.16);--line-dim:rgba(232,232,230,.08);
-  --cyan:#64a4e8;--amber:#d0a53f;--fade:#77777a;
-  --tint1:rgba(232,232,230,.03);--tint2:rgba(232,232,230,.055);--tint3:rgba(232,232,230,.09);
-  --ok:#6fbf6a;--warn:#d0a53f;--err:#e07a72;
-  --danger:#8a4a44;--danger-fg:#e09a94;--scrim:rgba(23,24,26,.92);--modal-scrim:rgba(0,0,0,.6);
-  --shadow:0 1px 2px rgba(0,0,0,.35);
-  --mono:var(--sans);
-}
-/* 版式覆盖（两档共用一遍）：圆角 + 卡面 + 无衬线小标 + 留白。
-   强调色语义不变：--cyan 只用在她的记号（气泡边/状态点/光标/焦点），不撒到按钮标题上。 */
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) body{font-size:14px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) :is(.nb-e .g .w,.nb-card2 .k,.nb-kv b,.nb-pagehd h1,.nb-row .tag,.nb-form label,.nb-fld label,.nb-fld span,.nb-daymark){text-transform:none;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-top{flex-basis:44px;font-size:12px;letter-spacing:.01em;border-bottom:0}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-crumb{font-size:12px;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-index{background:var(--rail-bg);border-right:0;padding-top:10px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-index h2{font-size:11px;letter-spacing:.02em;margin:0 0 8px 18px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-day{border-left:0;border-radius:9px;margin:1px 8px;padding:7px 10px;grid-template-columns:14px 1fr}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-day .mk{border-radius:50%;width:6px;height:6px;margin-top:8px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-day.on{background:var(--tint3)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-day .m{font-size:11px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-go{border-top:0;border-radius:9px;margin:1px 8px;padding:6px 10px;font-size:12px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-kicker,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-meta{font-size:11.5px;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-greet{font-size:24px;font-weight:600}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-greet em{border-bottom:0}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cards{gap:10px;border:0}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-card2{border:1px solid var(--line-dim);border-radius:12px;background:var(--surface);box-shadow:var(--shadow);padding:14px 16px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-card2:hover{border-color:var(--line);background:var(--surface)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-card2 .k{font-size:11px;margin-bottom:8px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-card2 b{font-size:24px;font-weight:600}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-card2 .m{font-size:11px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-health{gap:8px;border:0;background:none}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-hc{background:var(--surface);border:1px solid var(--line-dim);border-radius:10px;padding:10px 12px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-hc .k{font-size:10.5px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-hc .v{font-size:12px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-sec{border-top:0;font-size:12px;font-weight:600;letter-spacing:.01em;color:var(--dim);margin:28px 0 10px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-sec:after{display:none}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-pagehd h1{font-size:12px;font-weight:600;letter-spacing:.01em;color:var(--dim)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-row{border-top:0;border-radius:9px;padding:10px 10px;font-size:14px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-row .m{font-size:11px;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-row .tag{font-size:10px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-kv{border-top:0;border-bottom:0;font-size:12px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-kv b{font-size:11px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-pre{border-radius:10px;background:var(--surface);font-size:12px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-btn{border-radius:8px;background:var(--surface);border-color:var(--line-dim);font-size:12px;letter-spacing:.01em;padding:8px 12px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-btn:hover{background:var(--tint2);color:var(--ink);border-color:var(--line)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-btn.danger:hover{color:#fff}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-search{border:1px solid var(--line-dim);border-radius:9px;background:var(--surface);padding:8px 12px;font-size:13px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-search:focus{border-color:var(--cyan)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-form input,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-form textarea,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-form select{border:1px solid var(--line-dim);border-radius:8px;background:var(--surface);padding:7px 10px;font-size:13px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-form input:focus,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-form textarea:focus{border-color:var(--cyan)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-fld span,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-fld label,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-form label{font-size:11px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-opt{border-radius:999px;background:var(--surface);color:var(--ink);border:1px solid var(--line-dim);font-size:12px;font-weight:500;padding:7px 14px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-opt:hover{background:var(--tint2);border-color:var(--line)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-opt.on{background:var(--cyan);border-color:var(--cyan);color:var(--void);box-shadow:none;font-weight:600}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-av,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-gav{border-radius:50%}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-e{border-top:0;padding:10px 0 14px;grid-template-columns:56px 1fr;gap:0 14px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-e .g{font-size:11px;padding-top:8px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-e .g .w{font-size:11px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-e.me .g .w{color:var(--dim)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-say{border-left:0;background:var(--surface);border:1px solid var(--line-dim);border-radius:12px;padding:10px 14px;box-shadow:var(--shadow)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-e.me .nb-say{background:var(--tint2);border-color:transparent;box-shadow:none}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-say code{border-radius:5px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-say pre{border-radius:10px;background:var(--tint2)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-ev span{border:0;background:var(--tint2);border-radius:999px;padding:4px 10px;font-size:10.5px;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-daymark{justify-content:center;font-size:11px;letter-spacing:.02em;margin:20px 0 12px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-daymark:before{content:"";flex:1;height:1px;background:var(--line-dim)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-more{border:1px solid var(--line-dim);border-radius:999px;padding:5px 12px;font-size:11px;letter-spacing:.01em;background:var(--surface)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-more:hover{border-color:var(--line);color:var(--ink)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-composer{background:transparent;padding:0 24px 18px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin{border-top:0;border:1px solid var(--line-dim);border-radius:14px;background:var(--surface);box-shadow:var(--shadow);padding:10px 12px 10px 16px;align-items:center}
-/* 聚焦提示走卡面边框（line-dim→line，8%→16% 透明度），不再给 textarea 画环；
-   与陪伴视图 cp-input:focus-within 同一语汇。 */
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin:focus-within{border-color:var(--line)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin .cr{display:none}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin .h{font-size:11px;letter-spacing:.01em;padding-bottom:0}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin .sd{border-radius:9px;background:var(--cyan);border-color:var(--cyan);color:var(--void);font-size:12px;letter-spacing:.01em;padding:8px 14px;margin-bottom:0}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cin .sd:hover{opacity:.88;background:var(--cyan);color:var(--void)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-tick div{font-size:11px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-modechip{border-radius:999px;font-size:11px;letter-spacing:.01em;padding:5px 10px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-latest{border-radius:999px;box-shadow:var(--shadow);font-size:11px;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-tabs{border-left:0}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-tab{border-left:0;border-radius:9px;margin:0 6px;font-size:10.5px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-tab.on{background:var(--tint3);color:var(--ink)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-tab.wait.on{background:var(--amber);color:var(--void)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-panel h3{font-size:11px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-card{border-radius:12px;background:var(--surface);border-color:var(--line-dim);box-shadow:var(--shadow)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-card .s{font-size:11px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-card button{border-radius:7px;font-size:11px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-modal{border-radius:14px;border-color:var(--line-dim);box-shadow:0 16px 48px rgba(0,0,0,.28)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-draw{border-radius:14px 0 0 14px;box-shadow:-12px 0 40px rgba(0,0,0,.22)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-draw-hd h2{font-size:12px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-palbox{border-radius:14px;border-color:var(--line-dim);box-shadow:0 16px 48px rgba(0,0,0,.28);overflow:hidden}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-palrow.on{background:var(--tint3);color:var(--ink)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-palrow.on .k{color:var(--dim2)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-spec{border-radius:12px;background:var(--surface);border-color:var(--line-dim);box-shadow:var(--shadow)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-spec .k{font-size:10.5px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-spec .lab{font-size:10px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-board h1{font-size:12px;font-weight:600;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-recipe{border-radius:12px;background:var(--surface);border-color:var(--line-dim)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-recipe .d{font-size:11px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-logrow{font-size:11.5px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-audit,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-tr{font-size:11.5px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-empty{font-size:12px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-note{font-size:11px;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-cfgbar{border-bottom:0;background:color-mix(in srgb,var(--amber) 14%,var(--void));font-size:11.5px;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .md-table{border-collapse:separate;border-spacing:0;border:1px solid var(--line-dim);border-radius:10px;overflow:hidden;font-size:12.5px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .md-table th,:is(html[data-theme="daylight"],html[data-theme="carbon"]) .md-table td{border:0;border-bottom:1px solid var(--line-dim)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .md-table tr:last-child td{border-bottom:0}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .cf-navitem{border-radius:9px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .cf-ghead{border-bottom:0}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .cf-ghead .t{font-size:10.5px;letter-spacing:.02em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .cf-navhint{font-size:10px;letter-spacing:.01em}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) .nb-skip{border-radius:8px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) ::selection{background:color-mix(in srgb,var(--cyan) 30%,transparent);color:var(--ink)}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) ::-webkit-scrollbar-thumb{border-radius:8px}
-/* 2026-11-20 修：focus 环选择器原先把 input/textarea 也圈了进去，且它含 [role="button"]
-   比下面那条「输入框免环」更特异，导致点进输入框就弹一圈蓝环（carbon 的 --cyan 是蓝色）。
-   现在环只留给按钮/链接（键盘可达性不动），输入框的聚焦提示改走卡面边框
-   （.nb-cin:focus-within，见下面 nb-cin 覆盖块）。 */
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) :is([role="button"],button,a):focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
-:is(html[data-theme="daylight"],html[data-theme="carbon"]) :is(input,textarea):focus-visible{outline:none;border-color:var(--cyan)}
-/* 选项按钮：一律走共用语汇里的通用三行（高亮卡片），主题级不再单独覆盖，
-   避免「深色主题一套、浅色主题另一套」，也不给任何单颗按钮开小灶。
-   （2026-11-17 注：daylight/carbon 两档是用户新决定的另一套语汇，上面的 :is() 覆盖只作用于这两档。） */
-
-
+/* Night Garden 是唯一主题；ledger / hermes / daylight / carbon 视觉分支已于 2026-11-25 移除。 */
 /* ── 共用语汇（两套主题都用；颜色全部走变量）────────────────
    2026-11-06 用户选 B：一套风格的明暗两版，而不是两套风格。 */
 /* 对话页：页边等宽小字、细线分隔、证据条只留边框、代码块浅底 */
@@ -312,6 +125,7 @@ body{background:var(--void);color:var(--ink);font:12.5px/1.75 var(--sans);
   background:none;border:1px solid var(--line-dim);border-radius:6px;color:var(--dim);cursor:pointer;
   font:13px/1 var(--sans);padding:0}
 .nb-navtoggle:hover{color:var(--ink);border-color:var(--line)}
+.nb-navtoggle svg,.nb-inspector-close svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 [data-shell="classic"] .nb-navtoggle{display:inline-flex}
 [data-shell="classic"] .nb-index{display:none}
 [data-shell="classic"] .nb-tabs{display:none}
@@ -853,8 +667,8 @@ input:focus-visible,textarea:focus-visible{outline:none;border-bottom-color:var(
 .cp-ctrlhead{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none;user-select:none;
   padding:8px 16px;min-height:34px;box-sizing:border-box;font:10.5px/1.4 var(--mono);letter-spacing:.14em;color:rgba(176,218,237,.9)}
 .cp-ctrlhead::-webkit-details-marker{display:none}
-.cp-ctrlhead::after{content:'+';font:13px/1 var(--sans);color:#7fd8e8}
-.cp-ctrl[open] .cp-ctrlhead::after{content:'−'}
+.cp-ctrlhead::after{content:"";width:12px;height:12px;flex:0 0 12px;color:#7fd8e8;background:linear-gradient(currentColor,currentColor) center/12px 1.5px no-repeat,linear-gradient(currentColor,currentColor) center/1.5px 12px no-repeat;transition:transform .14s}
+.cp-ctrl[open] .cp-ctrlhead::after{transform:rotate(45deg)}
 .cp-ctrlhead:hover{color:#e6f6ff}
 .cp-ctrl[open] .cp-ctrlhead{border-bottom:1px solid rgba(150,215,240,.14)}
 .cp-ctrlbody{padding:9px 16px 11px}
@@ -901,6 +715,7 @@ input:focus-visible,textarea:focus-visible{outline:none;border-bottom-color:var(
   background:rgba(120,200,235,.14);border:1px solid rgba(170,225,246,.3);border-radius:999px;
   font:11.5px/1.5 var(--mono);letter-spacing:.06em;color:rgba(212,240,252,.95);text-align:center;transition:background .14s,color .14s,border-color .14s}
 .cp-more:hover{background:rgba(120,200,235,.24);border-color:rgba(160,230,250,.46);color:#f2fbff}
+.cp-more svg{width:12px;height:12px;vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .cp-more[hidden]{display:none}
 /* 高度上限：min(46vh, 480px)。收起态曾经写成 max-height:none，
    结果一条长回复把气泡顶到 1006px（1093×640 的窗口里 y 直接是 -461）——
@@ -980,10 +795,12 @@ input:focus-visible,textarea:focus-visible{outline:none;border-bottom-color:var(
 .cp-input textarea::-webkit-scrollbar-thumb{background:rgba(120,200,235,.35);border-radius:6px}
 .cp-send{width:40px;height:40px;border-radius:50%;border:none;background:linear-gradient(135deg,#46c2d4,#2f8fbf);color:#fff;
   font-size:17px;cursor:pointer;flex:0 0 auto;display:flex;align-items:center;justify-content:center;transition:transform .12s,filter .16s;box-shadow:0 4px 14px rgba(47,143,191,.4)}
+.cp-send svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.cp-stop-label{font:600 11px/1 var(--sans)}
 .cp-send:hover{filter:brightness(1.12)}
 .cp-send:active{transform:scale(.93)}
 .cp-send:disabled{opacity:.5;cursor:default}
-@media (prefers-reduced-motion: reduce){.cp-bub,.cp-glow,.cp-dot{animation:none}.cp-bubble{animation:none}}
+@media (prefers-reduced-motion: reduce){.cp-bub,.cp-glow,.cp-dot{animation:none}.cp-bubble{animation:none}.cp-ctrlhead::after{transition:none}}
 /* ===== 设置页 · 陪伴形象与背景卡片（2026-11-13）：点一下就换，缩略图所见即所得 ===== */
 .pal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px;margin:6px 0 4px}
 .pal-card{position:relative;border:1px solid var(--line-dim);border-radius:12px;overflow:hidden;cursor:pointer;
@@ -1005,6 +822,175 @@ input:focus-visible,textarea:focus-visible{outline:none;border-bottom-color:var(
 .pal-del:hover{background:var(--amber)}
 .pal-steps{margin:8px 0 2px;padding:10px 12px;border:1px dashed var(--line-dim);border-radius:10px;
   font:11.5px/1.8 var(--sans);color:var(--dim2)}
+/* ===== Night Garden · 统一自适应外壳（2026-11-24） ===== */
+html[data-theme="night"] body{font-size:14px;background:var(--void)}
+html[data-theme="night"] .nb-top{flex-basis:64px;padding:0 20px;background:var(--rail-bg);border-bottom-color:var(--line-dim);font:12px/1 var(--sans);letter-spacing:.01em}
+html[data-theme="night"] .nb-top b{font-weight:650}
+html[data-theme="night"] .nb-index{width:220px;background:var(--rail-bg);border-right-color:var(--line-dim);padding:18px 12px 12px}
+html[data-theme="night"] .nb-index h2{font:10px/1 var(--sans);letter-spacing:.14em;color:var(--dim2);margin:18px 10px 7px;font-weight:600}
+html[data-theme="night"] .nb-index h2:first-child{margin-top:0}
+html[data-theme="night"] .nb-main{grid-template-columns:220px minmax(0,1fr) auto}
+html[data-theme="night"] .nb-go{border:0;border-radius:9px;margin:2px 0;padding:8px 10px;font:12px/1.45 var(--sans);color:var(--dim)}
+html[data-theme="night"] .nb-go:hover,html[data-theme="night"] .nb-go.cur{background:var(--tint3);color:var(--ink)}
+html[data-theme="night"] .nb-go.warn .n{color:var(--amber)}
+html[data-theme="night"] .nb-day{border-left:0;border-radius:8px;margin:2px 0;padding:7px 10px;grid-template-columns:8px 1fr;gap:8px}
+html[data-theme="night"] .nb-day .mk{border-radius:50%;width:6px;height:6px;margin-top:7px}
+html[data-theme="night"] .nb-day.on{background:var(--tint3)}
+html[data-theme="night"] .nb-day.on .mk{background:var(--cyan);border-color:var(--cyan)}
+html[data-theme="night"] .nb-page{--ink:#202723;--dim:#58655e;--dim2:#626e67;--line:rgba(32,39,35,.18);--line-dim:rgba(32,39,35,.09);--tint1:rgba(32,39,35,.02);--tint2:rgba(32,39,35,.045);--tint3:rgba(32,39,35,.075);background:var(--surface);color:var(--ink);padding-bottom:110px}
+html[data-theme="night"] .nb-pagehd{padding:20px 28px 12px}
+html[data-theme="night"] .nb-pagehd h1{font:600 15px/1.3 var(--sans);letter-spacing:.01em;color:var(--ink)}
+html[data-theme="night"] .nb-sheet{max-width:920px;margin:0 auto;padding:20px 34px 40px}
+html[data-theme="night"] .nb-e{grid-template-columns:42px minmax(0,1fr);gap:12px;padding:15px 0 19px;border-top-color:var(--line-dim)}
+html[data-theme="night"] .nb-e .g{font:10px/1.6 var(--mono);color:var(--dim2);padding-top:8px}
+html[data-theme="night"] .nb-e .g .w{color:var(--dim);font-family:var(--sans);letter-spacing:.02em}
+html[data-theme="night"] .nb-say{border-left:0;background:#fffdf8;border:1px solid var(--line-dim);border-radius:14px;padding:13px 16px;box-shadow:var(--shadow)}
+html[data-theme="night"] .nb-e.me .nb-say{background:#e7e3d9;border-color:transparent;box-shadow:none}
+html[data-theme="night"] .nb-e.her .g .w{color:#18776c}
+html[data-theme="night"] .nb-daymark{font:600 11px/1.5 var(--sans);letter-spacing:.04em;color:var(--dim);margin:22px 0 12px}
+html[data-theme="night"] .nb-daymark:after{background:var(--line-dim)}
+html[data-theme="night"] .nb-ev span{border:0;background:var(--tint2);border-radius:999px;padding:4px 9px;font:10px/1.4 var(--sans);color:var(--dim)}
+html[data-theme="night"] .md-table{width:100%;table-layout:fixed;font-family:var(--sans);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+html[data-theme="night"] .md-table th,html[data-theme="night"] .md-table td{word-break:break-word}
+html[data-theme="night"] .nb-composer{--ink:#202723;--dim:#58655e;--dim2:#626e67;--line:rgba(32,39,35,.18);--line-dim:rgba(32,39,35,.09);--tint2:rgba(32,39,35,.045);left:220px;right:0;background:var(--surface);padding:0 28px 18px;border-top:1px solid var(--line-dim)}
+html[data-theme="night"] .nb-cin{max-width:852px;border:1px solid var(--line);border-radius:16px;background:#fffdf8;padding:10px 12px 10px 16px;align-items:center;box-shadow:var(--shadow)}
+html[data-theme="night"] .nb-cin:focus-within{border-color:rgba(18,118,108,.55)}
+html[data-theme="night"] .nb-cin .cr{display:none}
+html[data-theme="night"] .nb-cin .h{font:10px/1.4 var(--sans);color:var(--dim2);padding-bottom:0}
+html[data-theme="night"] .nb-cin .sd{border-radius:10px;background:var(--cyan);border-color:var(--cyan);color:#102c25;font:600 12px/1 var(--sans);padding:10px 16px;margin-bottom:0}
+html[data-theme="night"] .nb-cin .sd:hover{background:#9aebdd;border-color:#9aebdd;color:#102c25}
+html[data-theme="night"] .nb-tick{left:220px;right:0;background:var(--surface)}
+html[data-theme="night"] .nb-tick div{padding-left:0;color:var(--dim2);font:10px/1.4 var(--sans)}
+html[data-theme="night"] .nb-tabs{background:var(--rail-bg);border-left-color:var(--line-dim)}
+html[data-theme="night"] .nb-rail{position:relative;width:50px;padding-top:14px}
+html[data-theme="night"] .nb-tab{border-left:0;border-radius:9px;margin:3px 5px;font:10px/1 var(--sans);color:var(--dim2);padding:10px 0}
+html[data-theme="night"] .nb-tab.on{background:var(--tint3);color:var(--ink)}
+html[data-theme="night"] .nb-tab.wait.on{background:var(--amber);color:#241d0d}
+html[data-theme="night"] .nb-panel{width:300px;background:var(--rail-bg);border-left-color:var(--line-dim);padding:16px 15px 40px}
+html[data-theme="night"] .nb-panel h3{font:600 12px/1.4 var(--sans);letter-spacing:.02em;color:var(--ink)}
+html[data-theme="night"] .nb-card{background:var(--tint1);border-color:var(--line-dim);border-radius:11px;padding:12px 13px}
+html[data-theme="night"] .nb-card .t{font-size:13px}
+html[data-theme="night"] .nb-card .s{font:10.5px/1.6 var(--sans);color:var(--dim2)}
+html[data-theme="night"] .nb-empty{font:12px/1.7 var(--sans);color:var(--dim2)}
+html[data-theme="night"] .nb-modechip{border-radius:999px;font:10px/1 var(--sans);letter-spacing:.02em;padding:5px 9px;margin-right:0;color:var(--dim)}
+html[data-theme="night"] .nb-modechip.auto{border-color:var(--line-dim)}
+html[data-theme="night"] .nb-modechip.on{background:var(--amber);border-color:var(--amber);color:#241d0d}
+html[data-theme="night"] .nb-opt{font:600 12px/1.45 var(--sans);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:8px 14px;box-shadow:none}
+html[data-theme="night"] .nb-opt:hover{background:var(--tint3);border-color:var(--ink)}
+html[data-theme="night"] .nb-opt.on{color:#102c25;background:var(--cyan);border-color:var(--cyan);font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;box-shadow:none}
+html[data-theme="night"] .nb-opt:focus-visible{outline:2px solid #18776c;outline-offset:2px}
+.nb-surface-tabs{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--line-dim);border-radius:12px;background:var(--tint1)}
+.nb-surface-tabs button{appearance:none;border:0;background:transparent;color:var(--dim);font:600 12px/1 var(--sans);padding:9px 15px;border-radius:9px;cursor:pointer;position:relative}
+.nb-surface-tabs button:hover{color:var(--ink);background:var(--tint2)}
+.nb-surface-tabs button[aria-selected="true"]{background:var(--cyan);color:#102c25}
+.nb-surface-tabs button[aria-selected="true"]::after{content:"";position:absolute;left:14px;right:14px;bottom:-7px;border-bottom:2px solid currentColor}
+html[data-theme="night"] .nb-surface-tabs button[aria-selected="true"]::after{border-bottom-color:var(--cyan)}
+.nb-inspector-toggle{appearance:none;border:1px solid var(--line-dim);background:transparent;color:var(--dim);border-radius:999px;padding:7px 11px;font:11px/1 var(--sans);cursor:pointer}
+.nb-inspector-toggle:hover,.nb-inspector-toggle[aria-expanded="true"]{color:var(--ink);background:var(--tint3)}
+.nb-inspector-close{position:absolute;right:8px;top:8px;border:0;background:transparent;color:var(--dim2);cursor:pointer;font:16px/1 var(--sans);padding:5px}
+.nb-chat-head{position:sticky;top:0;z-index:8;max-width:920px;margin:0 auto;padding:18px 34px 12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.9fr);gap:12px 18px;align-items:start;background:color-mix(in srgb,var(--surface,var(--void)) 94%,transparent);border-bottom:1px solid var(--line-dim);backdrop-filter:blur(10px)}
+.nb-chat-head h1{font:650 20px/1.3 var(--sans);letter-spacing:-.01em;margin:0 0 5px}
+.nb-chat-head p{margin:0;color:var(--dim2);font:11px/1.6 var(--sans)}
+.nb-memory-summary,.nb-attention-summary{border:1px solid var(--line-dim);background:var(--surface,var(--void));border-radius:12px;padding:11px 13px;font:12px/1.65 var(--sans);color:var(--dim)}
+.nb-memory-summary b,.nb-attention-summary b{display:block;color:var(--ink);font-weight:650;margin-bottom:3px}
+html[data-theme="night"] .nb-attention-summary{border-color:rgba(170,120,35,.28);background:#fbf3df;color:#6f5a2e}
+.nb-work-surface{max-width:1240px;margin:0 auto;padding:24px 28px 50px}
+.nb-work-head{display:flex;align-items:end;gap:16px;margin-bottom:18px}
+.nb-work-head h1{font:650 22px/1.25 var(--sans);margin:0}
+.nb-work-head p{margin:0;color:var(--dim2);font:12px/1.6 var(--sans)}
+.nb-work-grid{display:grid;grid-template-columns:minmax(260px,.95fr) minmax(300px,1.15fr) minmax(240px,.8fr);gap:14px;align-items:start}
+.nb-work-col{background:var(--surface,var(--void));border:1px solid var(--line-dim);border-radius:14px;padding:14px;box-shadow:var(--shadow,none);min-width:0}
+.nb-work-col h2{font:650 12px/1.4 var(--sans);letter-spacing:.04em;color:var(--dim);margin:0 0 10px}
+.nb-work-col .nb-card{box-shadow:none;background:var(--tint1)}
+.nb-work-step{display:grid;grid-template-columns:20px 1fr;gap:8px;padding:7px 0;border-bottom:1px solid var(--line-dim);font:12px/1.55 var(--sans)}
+.nb-work-col .nb-tr,.nb-work-col .nb-step{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.nb-work-col .nb-tr .w{flex:0 0 auto}
+.nb-work-step .s{color:var(--dim2);font-variant-numeric:tabular-nums}
+.nb-work-empty{color:var(--dim2);font:12px/1.7 var(--sans);padding:10px 0}
+html[data-theme="night"] .nb-brand{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:0 10px 16px;color:var(--ink);font:650 12px/1 var(--sans);letter-spacing:.08em}
+html[data-theme="night"] .nb-brand span{color:var(--dim2);font:10px/1 var(--sans);letter-spacing:.04em}
+html[data-theme="night"] .nb-eco{margin:18px 8px 8px;padding:14px 10px 12px;border-top:1px solid var(--line-dim);border-bottom:1px solid var(--line-dim)}
+html[data-theme="night"] .nb-eco h3{display:flex;justify-content:space-between;gap:8px;margin:0;color:var(--ink);font:600 11px/1.4 var(--sans)}
+html[data-theme="night"] .nb-eco h3 span{color:var(--dim2);font-weight:400}
+html[data-theme="night"] .nb-eco-bars{display:flex;align-items:end;gap:4px;height:38px;margin:10px 0 8px}
+html[data-theme="night"] .nb-eco-bar{flex:1;min-width:0;height:3px;border-radius:2px 2px 0 0;background:var(--tint3)}
+html[data-theme="night"] .nb-eco-bar.live{background:var(--cyan)}
+html[data-theme="night"] .nb-eco p{margin:3px 0 0;color:var(--dim2);font:10px/1.55 var(--sans);font-variant-numeric:tabular-nums}
+@media(max-width:1180px){
+  html[data-theme="night"] .nb-index,html[data-theme="night"] .nb-main{grid-template-columns:72px minmax(0,1fr) auto}
+  html[data-theme="night"] .nb-index{width:72px;padding-inline:7px}
+  html[data-theme="night"] .nb-index h2,html[data-theme="night"] .nb-index .nb-day,html[data-theme="night"] .nb-index .nb-go{font-size:0;justify-content:center;padding-inline:0}
+  html[data-theme="night"] .nb-index .nb-go .n{font-size:9px}
+  html[data-theme="night"] .nb-composer,html[data-theme="night"] .nb-tick{left:72px}
+  .nb-chat-head{grid-template-columns:1fr}
+  .nb-work-grid{grid-template-columns:1fr 1fr}
+  .nb-work-grid .nb-work-col:last-child{grid-column:1/-1}
+}
+@media(max-width:900px){
+  html[data-theme="night"] .nb-top{padding-inline:10px;gap:8px}
+  html[data-theme="night"] #nb-counts,html[data-theme="night"] #nb-model{display:none}
+  .nb-surface-tabs button{padding-inline:10px}
+  .nb-chat-head,html[data-theme="night"] .nb-sheet{padding-inline:18px}
+  .nb-work-grid{grid-template-columns:1fr}
+  .nb-work-grid .nb-work-col:last-child{grid-column:auto}
+}
+/* Night Garden 陪伴：场景优先，导航与观察窗都是抽屉 */
+html[data-theme="night"] .nb.companion-on .nb-main{grid-template-columns:minmax(0,1fr)}
+html[data-theme="night"] .nb.companion-on .nb-index{position:fixed;left:-220px;top:64px;bottom:0;width:220px;z-index:30;transition:left .2s cubic-bezier(.2,.8,.2,1);box-shadow:0 18px 50px rgba(0,0,0,.35)}
+html[data-theme="night"] .nb.companion-on.companion-nav-open .nb-index{left:0}
+html[data-theme="night"] .nb.companion-on .nb-page{background:var(--cp-bg);padding:0}
+html[data-theme="night"] .nb.companion-on #nb-chat-surface,html[data-theme="night"] .nb.companion-on #nb-work-surface,html[data-theme="night"] .nb.companion-on #nb-home,html[data-theme="night"] .nb.companion-on #nb-board,html[data-theme="night"] .nb.companion-on #nb-view{display:none}
+html[data-theme="night"] .nb.companion-on .nb-composer{display:none}
+html[data-theme="night"] .nb.companion-on .nb-tabs{position:fixed;right:0;top:64px;bottom:0;width:54px;z-index:31;background:rgba(10,22,36,.82);border:0;padding:12px 0}
+html[data-theme="night"] .nb.companion-on .nb-panel{position:fixed;right:54px;top:64px;bottom:0;width:300px;z-index:31;background:rgba(10,22,36,.94);border-left:1px solid var(--cp-hair);border-radius:16px 0 0 16px;backdrop-filter:none}
+html[data-theme="night"] .nb.companion-on .cp-top{left:0;right:54px}
+html[data-theme="night"] .nb.companion-on .cp-bottom{padding-bottom:18px;gap:10px}
+html[data-theme="night"] .nb.companion-on .cp-bubble{max-width:520px;max-height:31vh;background:rgba(8,18,30,.82);border-color:var(--cp-hair);backdrop-filter:blur(12px)}
+html[data-theme="night"] .nb.companion-on .cp-log{max-height:23vh}
+html[data-theme="night"] .nb.companion-on .cp-input{max-width:520px;background:rgba(8,18,30,.88);border-color:var(--cp-hair)}
+html[data-theme="night"] .nb.companion-on .cp-ctrl{left:18px;top:62px}
+@media(max-width:1180px){
+  html[data-theme="night"] .nb.companion-on .nb-index{left:-72px;width:72px;padding-inline:7px}
+  html[data-theme="night"] .nb.companion-on.companion-nav-open .nb-index{left:0}
+}
+@media(max-width:680px){
+  html[data-theme="night"] .nb{height:100dvh}
+  html[data-theme="night"] .nb-top{gap:6px;padding-inline:8px}
+  html[data-theme="night"] .nb-top>span:first-of-type,html[data-theme="night"] #nb-usd,html[data-theme="night"] #nb-model,html[data-theme="night"] #nb-crumb{display:none}
+  html[data-theme="night"] .nb-navtoggle{display:inline-flex;margin-right:0;flex:0 0 26px}
+  html[data-theme="night"] .nb-surface-tabs{gap:2px;padding:2px;border-radius:10px}
+  html[data-theme="night"] .nb-surface-tabs button{padding:8px 9px;font-size:11px}
+  html[data-theme="night"] .nb-modechip{padding:5px 7px;font-size:9px}
+  html[data-theme="night"] .nb-inspector-toggle{padding:7px 8px;font-size:10px}
+  html[data-theme="night"] .nb-main{grid-template-columns:minmax(0,1fr)}
+  html[data-theme="night"] .nb-index{position:fixed;left:0;top:64px;bottom:0;z-index:45;display:flex;width:min(280px,86vw);padding:18px 12px 12px;transform:translateX(-100%);transition:transform .2s cubic-bezier(.2,.8,.2,1);box-shadow:18px 0 50px rgba(0,0,0,.35)}
+  html[data-theme="night"].shell-peek .nb-index{transform:none}
+  html[data-theme="night"] .nb-index h2{display:block;font-size:10px;margin:18px 10px 7px}
+  html[data-theme="night"] .nb-index .nb-day{display:grid;font-size:12px;justify-content:initial;padding:7px 10px}
+  html[data-theme="night"] .nb-index .nb-go{font-size:12px;justify-content:space-between;padding:8px 10px}
+  html[data-theme="night"] .nb-index .nb-go .n{font-size:10px}
+  html[data-theme="night"] .nb-composer,html[data-theme="night"] .nb-tick{left:0}
+  html[data-theme="night"] .nb-composer{padding:0 12px 12px}
+  html[data-theme="night"] .nb-cin{padding:8px 9px 8px 12px}
+  html[data-theme="night"] .nb-cin .h{display:none}
+  html[data-theme="night"] .nb-chat-head{padding:14px 16px 12px}
+  html[data-theme="night"] .nb-sheet{padding:16px}
+  html[data-theme="night"] .nb-work-surface{padding:18px 16px 40px}
+  html[data-theme="night"] .nb-work-head{align-items:center;gap:10px}
+  html[data-theme="night"] .nb-tabs{position:fixed;right:0;top:64px;bottom:0;z-index:46;width:min(340px,92vw);box-shadow:-18px 0 50px rgba(0,0,0,.35)}
+  html[data-theme="night"] .nb.companion-on .nb-index{left:0;width:min(280px,86vw);padding:18px 12px 12px;transform:translateX(-100%)}
+  html[data-theme="night"] .nb.companion-on.companion-nav-open .nb-index{transform:none}
+  html[data-theme="night"] .nb.companion-on .cp-top{left:12px;right:12px;top:14px;align-items:flex-start}
+  html[data-theme="night"] .nb.companion-on .cp-status{display:none}
+  html[data-theme="night"] .nb.companion-on .cp-topbtns{flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:100%;margin-left:auto}
+  html[data-theme="night"] .nb.companion-on .cp-pill,html[data-theme="night"] .nb.companion-on .cp-icon{padding:7px 9px;font-size:10px}
+  html[data-theme="night"] .nb.companion-on .cp-ctrl{left:12px;top:58px}
+  html[data-theme="night"] .nb.companion-on .cp-bottom{padding:0 12px 12px;gap:8px}
+  html[data-theme="night"] .nb.companion-on .cp-bubble,html[data-theme="night"] .nb.companion-on .cp-input{width:100%;max-width:none}
+  html[data-theme="night"] .nb.companion-on .cp-input textarea{font-size:16px}
+  html[data-theme="night"] .nb.companion-on .nb-tabs{width:min(340px,92vw)}
+  [data-shell="classic"] .nb-inspector-toggle{display:none}
+}
 </style></head>
 <body>
 <a class="nb-skip" href="#nb-page">跳到内容</a>
@@ -1012,22 +998,43 @@ input:focus-visible,textarea:focus-visible{outline:none;border-bottom-color:var(
 <div class="nb">
   <div class="nb-cfgbar" id="nb-cfgbar" role="status" aria-live="polite" hidden></div>
   <div class="nb-top">
-    <button class="nb-navtoggle" id="nb-navtoggle" title="显示导航（Esc 收起）" aria-label="显示导航">≡</button>
+    <button class="nb-navtoggle" id="nb-navtoggle" title="显示导航（Esc 收起）" aria-label="显示导航" aria-expanded="false" aria-controls="nb-index"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
     <span><i class="nb-dot" aria-hidden="true"></i><b id="nb-line">醒着</b></span>
     <span id="nb-counts"></span>
     <span class="sp"></span>
-    <button class="nb-modechip" id="nb-companion-toggle" title="陪伴形象 ⇄ 文字记录本">陪伴</button>
-    <button class="nb-modechip" id="nb-modechip" title="聊天：只靠记忆召回；工作：带上最近几轮 + 更宽的预算">聊天</button>
+    <div class="nb-surface-tabs" role="tablist" aria-label="相处表面">
+      <button type="button" id="nb-surface-chat" data-surface="chat" role="tab" aria-controls="nb-chat-surface" aria-selected="true">聊天</button>
+      <button type="button" id="nb-surface-work" data-surface="work" role="tab" aria-controls="nb-work-surface" aria-selected="false" tabindex="-1">工作</button>
+      <button type="button" id="nb-companion-toggle" data-surface="companion" role="tab" aria-controls="nb-companion" aria-selected="false" tabindex="-1" title="陪伴形象 ⇄ 文字记录本">陪伴</button>
+    </div>
+    <button class="nb-modechip auto" id="nb-modechip" title="按每句话自己判断该用哪一档；点一下可以手动固定">自动 · 聊天</button>
     <span id="nb-usd">今天 $0.000</span><span id="nb-model">—</span>
+    <button class="nb-inspector-toggle" id="nb-inspector-toggle" aria-expanded="false" aria-controls="nb-tabs">观察窗</button>
     <span id="nb-crumb" class="nb-crumb">记录本</span>
   </div>
 
   <div class="nb-main">
-    <nav class="nb-index" aria-label="记录与去处">
+    <nav class="nb-index" id="nb-index" aria-label="记录与去处">
+      <div class="nb-brand">PDLP <span>夜生花园</span></div>
+      <h2>她</h2>
+      <div class="nb-go" id="nb-board-btn" role="button" tabindex="0">她收着的<span class="n" id="nb-about">…</span></div>
+      <div class="nb-go" id="nb-gap" role="button" tabindex="0">还缺<span class="n" id="nb-gapn">…</span></div>
+      <section class="nb-eco" aria-label="记忆生态">
+        <h3>记忆生态 <span>近 7 天</span></h3>
+        <div class="nb-eco-bars" id="nb-eco-bars" aria-hidden="true"></div>
+        <p id="nb-eco-counts">正在读取记忆状态…</p>
+        <p id="nb-eco-silence">正在读取沉默间隔…</p>
+      </section>
       <h2>记录</h2>
       <div id="nb-days" role="list" aria-label="按天"></div>
-      <h2 style="margin-top:16px">去处</h2>
+      <div class="nb-go" data-v="chat" role="button" tabindex="0">对话</div>
+      <h2>工作</h2>
       <div class="nb-go" data-v="home" role="button" tabindex="0">工作台</div>
+      <div class="nb-go" data-v="task" role="button" tabindex="0">任务<span class="n" id="nb-ntask">…</span></div>
+      <div class="nb-go" data-v="logs" role="button" tabindex="0">日志</div>
+      <div class="nb-go" data-v="files" role="button" tabindex="0">文件</div>
+      <div class="nb-go" data-v="git" role="button" tabindex="0">校样</div>
+      <h2>管理</h2>
       <div class="nb-go" data-v="sess" role="button" tabindex="0">会话<span class="n" id="nb-nsess">…</span></div>
       <div class="nb-go" data-v="mem" role="button" tabindex="0">记忆<span class="n" id="nb-nmem">…</span></div>
       <div class="nb-go" data-v="docs" role="button" tabindex="0">文档<span class="n" id="nb-ndocs">…</span></div>
@@ -1035,31 +1042,42 @@ input:focus-visible,textarea:focus-visible{outline:none;border-bottom-color:var(
       <div class="nb-go" data-v="market" role="button" tabindex="0">插件市场</div>
       <div class="nb-go" data-v="ovw" role="button" tabindex="0">体检</div>
       <div class="nb-go" data-v="sto" role="button" tabindex="0">存储</div>
-      <div class="nb-go" data-v="task" role="button" tabindex="0">任务<span class="n" id="nb-ntask">…</span></div>
-<div class="nb-go" data-v="logs" role="button" tabindex="0">日志</div>
-      <div class="nb-go" data-v="files" role="button" tabindex="0">文件</div>
-      <div class="nb-go" data-v="git" role="button" tabindex="0">校样</div>
       <div class="nb-go" data-v="sys" role="button" tabindex="0">系统</div>
       <div class="nb-go" data-v="cfg" role="button" tabindex="0">设置</div>
       <div class="nb-grow"></div>
-      <div class="nb-go" id="nb-board-btn" role="button" tabindex="0">她收着的<span class="n" id="nb-about">…</span></div>
-      <div class="nb-go" id="nb-gap" role="button" tabindex="0">还缺<span class="n" id="nb-gapn">…</span></div>
     </nav>
 
     <main class="nb-page" id="nb-page" tabindex="-1">
-      <section id="nb-home"></section>
+      <section id="nb-home" hidden></section>
       <div id="nb-board" hidden></div>
       <div id="nb-view" hidden></div>
-      <div id="nb-companion" hidden>
+      <section id="nb-chat-surface" role="tabpanel" aria-labelledby="nb-surface-chat">
+        <header class="nb-chat-head">
+          <div><h1>今天</h1><p id="nb-chat-meta">正在读取她的近况…</p></div>
+          <div class="nb-memory-summary" id="nb-memory-summary"><b>她记得的</b>正在读取记忆…</div>
+          <div class="nb-attention-summary" id="nb-attention-summary" hidden><b>需要你留意</b>没有待确认事项。</div>
+        </header>
+        <div class="nb-sheet" id="nb-log"></div>
+      </section>
+      <section class="nb-work-surface" id="nb-work-surface" role="tabpanel" aria-labelledby="nb-surface-work" hidden>
+        <header class="nb-work-head"><div><h1>工作</h1><p>计划、过程与产物在同一个表面里。</p></div><span class="sp"></span><button class="nb-btn" id="nb-work-refresh">刷新</button></header>
+        <div class="nb-work-grid">
+          <section class="nb-work-col"><h2>计划</h2><div id="nb-work-plan"><div class="nb-work-empty">读取中…</div></div></section>
+          <section class="nb-work-col"><h2>过程</h2><div id="nb-work-process"><div class="nb-work-empty">这一轮还没有动作。</div></div></section>
+          <section class="nb-work-col"><h2>产物</h2><div id="nb-work-artifacts"><div class="nb-work-empty">还没有留下产物。</div></div></section>
+        </div>
+      </section>
+      <div id="nb-companion" role="tabpanel" aria-labelledby="nb-companion-toggle" hidden>
         <div class="cp-bg" aria-hidden="true"><div class="cp-rays"></div><div class="cp-caustics"></div><div class="cp-glow"></div><div class="cp-bubbles" id="cp-bubbles"></div></div>
         <div class="cp-stage" id="cp-stage"></div>
         <div class="cp-top">
           <div class="cp-status"><i class="cp-dot"></i><span id="cp-state">鲸鱼娘 · 在发呆</span></div>
           <div class="cp-topbtns">
+            <button class="cp-pill" id="cp-nav" aria-expanded="false" title="打开导航">菜单</button>
             <button class="cp-pill" id="cp-bg" title="背景：在设置里配好的列表里循环">海洋</button>
             <button class="cp-pill" id="cp-sub" aria-pressed="false" title="对话框：玻璃卡片 ⇄ 纯字幕">字幕</button>
             <button class="cp-pill" id="cp-expr" title="表情 / 动作（仅 Live2D 公皮）" hidden>表情</button>
-            <button class="cp-icon" id="cp-sound" title="声音开关" aria-pressed="true">🔊</button>
+            <button class="cp-icon" id="cp-sound" title="声音开关" aria-pressed="true">声音</button>
             <button class="cp-exit" id="cp-exit" title="切回文字记录本">记录本</button>
           </div>
         </div>
@@ -1087,16 +1105,16 @@ input:focus-visible,textarea:focus-visible{outline:none;border-bottom-color:var(
             <div class="cp-log" id="cp-log" aria-live="polite"></div>
           </div>
           <div class="cp-input" id="cp-input-box">
-            <textarea id="cp-say" rows="1" placeholder="和鲸鱼娘说点什么  ·  Enter 发送，Shift+Enter 换行" autocomplete="off"></textarea>
-            <button class="cp-send" id="cp-send" title="发送">↑</button>
+            <textarea id="cp-say" rows="1" placeholder="和鲸鱼娘说点什么  ·  Enter 发送，Shift+Enter 换行" aria-label="和鲸鲸说点什么" autocomplete="off"></textarea>
+            <button class="cp-send" id="cp-send" title="发送" aria-label="发送"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4m-5 5 5-5 5 5"/></svg></button>
           </div>
         </div>
       </div>
-      <div class="nb-sheet" id="nb-log"></div>
     </main>
 
-    <aside class="nb-tabs" id="nb-tabs" aria-label="卷宗">
+    <aside class="nb-tabs" id="nb-tabs" aria-label="上下文观察窗" hidden>
       <div class="nb-rail">
+        <button class="nb-inspector-close" id="nb-inspector-close" aria-label="关闭观察窗"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button>
         <button class="nb-tab" data-t="0" id="nb-t0">0<span class="c" id="nb-c0">0</span></button>
         <button class="nb-tab" data-t="1" id="nb-t1">I<span class="c" id="nb-c1">0</span></button>
         <button class="nb-tab" data-t="2" id="nb-t2">II<span class="c" id="nb-c2">0</span></button>
@@ -1119,7 +1137,7 @@ input:focus-visible,textarea:focus-visible{outline:none;border-bottom-color:var(
 <div class="nb-composer" id="nb-composer">
   <div class="nb-cin">
     <span class="cr">›</span>
-    <textarea id="nb-say" rows="1" placeholder="说点什么"></textarea>
+    <textarea id="nb-say" rows="1" placeholder="说点什么" aria-label="说点什么"></textarea>
     <span class="h">Enter 发送 · Shift+Enter 换行</span>
     <button class="sd" id="nb-stop" hidden>停止</button>
     <button class="sd" id="nb-send">发送</button>

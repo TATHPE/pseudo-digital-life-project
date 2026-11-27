@@ -8,7 +8,7 @@
 
 | 项 | 数量 |
 |---|---|
-| 源文件（src/**/*.ts） | 145 |
+| 源文件（src/**/*.ts） | 146 |
 | 错误码 E_* | 288 |
 | verbs | 33 |
 | CLI 子命令 | 44 |
@@ -427,6 +427,7 @@
 | `src/notify.ts` | 回执通道（D-3 的前置，`docs/ops/25 §4`）。 |
 | `src/ollama.ts` | Ollama 探测（C-4）：一次 /api/tags + 两个最小调用探针。 |
 | `src/onebot.ts` | OneBot 11 适配器（2026-11-05）：把 QQ 消息接进来，把她的回话发出去。 |
+| `src/outbound.ts` | 出网载荷的唯一隐私仲裁点：local 全收，cloud 只收 shareable。 */ |
 | `src/overview.ts` | 状态总览（阶段 1 数据层 + 阶段 2 开关 + 阶段 3 存储下钻，2026-11-15）： |
 | `src/pal.ts` | 陪伴形象与背景（2026-11-13）：内置 + 用户自定义，设置页里点一下就换。 |
 | `src/pathsafe.ts` | 路径安全与项目根（叶子模块，2026-11-09 从 verbs.ts / project.ts 抽出）。 |
@@ -450,7 +451,7 @@
 | `src/release.ts` | 发布与更新：版本真源、发布清单、产物校验（2026-11-14 P2 产品化）。 |
 | `src/rerank.ts` | 选择性重排（2026-11-05，docs/ops/24 的标准：R@1 和 abstain **同时**变好才落地）。 |
 | `src/retrieve.ts` | 两阶段检索（02 §7.1 实测修订 / 12 §9.1） |
-| `src/schema.ts` | M0 schema（02 §4 + 18 §1 的 outage/审计）。13 起：感知层 observations（design/27 § |
+| `src/schema.ts` | M0 schema（02 §4 + 18 §1 的 outage/审计）。14 起：observations 带出网敏感度与来源标签 */ |
 | `src/selfupdate.ts` | 自我更新三件套（2026-11-03）。按 `docs/runtime/18 §4.3` 的流程，落到我们能实现的那部分： |
 | `src/sessions.ts` | 会话对象（2026-11-05）：把「一串消息」变成「一次可指认的对话」。 |
 | `src/setup.ts` | 首次配置事务（H-4）。 |

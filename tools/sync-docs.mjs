@@ -67,7 +67,7 @@ const index = [
 
 for (const f of files) {
   const src = join(SRC, f);
-  const body = readFileSync(src, "utf8");
+  const body = readFileSync(src, "utf8").replace(/\r\n/g, "\n");
   mkdirSync(dirname(join(DST, f)), { recursive: true });
   writeFileSync(join(DST, f), header(f) + body, "utf8");
   index.push(`| [${f}](${f}) | ${(body.length / 1024).toFixed(1)} KB |`);

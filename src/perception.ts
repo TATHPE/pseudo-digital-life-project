@@ -29,6 +29,7 @@ import { dayRange, record, estimateCost } from "./budget.ts";
 import { localDay } from "./localday.ts";
 import { createChatTransport, routerFrom } from "./transport.ts";
 import { toCandidates, type WebSampler } from "./perception-web.ts";
+import { filterOutbound, type OutboundMode } from "./outbound.ts";
 
 /** 共享类型下沉 perception-types（环依赖拆解），这里 re-export 保持旧 import 路径兼容 */
 export type { Candidate } from "./perception-types.ts";
@@ -148,13 +149,23 @@ function collectSchedule(db: DatabaseSync, now: Date): Candidate[] {
 /** P21 素材：近 24h observations 格式化行（brief「我最近看到的」槽的数据源）。
  *  2026-11-23 病史钉在这：这条链路（感知入库 → 对话自传）必须有测试守着，
  *  她答「你今天上网看了什么」说「没看」那种断线不能再发生一次。 */
-export function recentSights(db: DatabaseSync, now: Date, limit = 3): string[] {
+export function recentSights(
+  db: DatabaseSync,
+  now: Date,
+  limit = 3,
+  opts: { outbound?: OutboundMode } = {},
+): string[] {
   const since = new Date(now.getTime() - 86400_000).toISOString();
+  const cloudOnly = opts.outbound === "cloud" ? "AND sensitivity='shareable'" : "";
   const rows = db.prepare(
-    `SELECT summary, salience, reason FROM observations WHERE ts >= ? ORDER BY ts DESC LIMIT ?`,
-  ).all(since, limit) as Array<{ summary: string; salience: string; reason: string }>;
-  return rows.map((o) =>
-    `- [${o.salience}] ${String(o.summary).slice(0, 90)}${o.reason ? " —— " + String(o.reason).slice(0, 60) : ""}`);
+    `SELECT source,summary,salience,reason,sensitivity,taint FROM observations WHERE ts >= ? ${cloudOnly} ORDER BY ts DESC LIMIT ?`,
+  ).all(since, limit) as Array<{ source: string; summary: string; salience: string; reason: string; sensitivity: string; taint: string }>;
+  const kept = filterOutbound(rows.map((o) => ({
+    text: `- [${o.salience}] ${String(o.summary).slice(0, 90)}${o.reason ? " —— " + String(o.reason).slice(0, 60) : ""}`,
+    sensitivity: o.sensitivity as "local_only" | "shareable",
+    taint: o.taint as "trusted" | "external",
+  })), opts.outbound ?? "local", { allowExternal: true });
+  return kept.map((x) => x.text);
 }
 
 // ─── 采样会话 ────────────────────────────────────────────────────────────────────
@@ -276,10 +287,12 @@ export async function runSample(deps: SampleDeps): Promise<SampleReport> {
   for (const v of keep) {
     const c = candidates[v.idx]!;
     deps.db.prepare(
-      `INSERT INTO observations(ts,source,summary,evidence,salience,reason,token_cost,dedupe_key,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO observations(ts,source,summary,evidence,salience,reason,token_cost,dedupe_key,created_at,sensitivity,taint)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(now.toISOString(), c.source, c.summary.slice(0, 200), c.evidence.slice(0, 500),
-      v.verdict, String(v.reason ?? "").slice(0, 200), per, c.key, now.toISOString());
+      v.verdict, String(v.reason ?? "").slice(0, 200), per, c.key, now.toISOString(),
+      c.source === "web.read" ? "shareable" : "local_only",
+      c.source === "web.read" ? "external" : "trusted");
   }
   report.stored = keep.length;
 
@@ -345,11 +358,12 @@ export function parseVerdicts(raw: string, expect: number): Verdict[] {
   return out;
 }
 
-/** 真·判定器：走 express 通道（与 beat 的 draft 同一管线），usage 全记账 */
+/** 真·判定器：本地 night 角色（记忆/日程原文不出网）；不可用则整批不记。 */
 export function buildJudge(deps: {
   db: DatabaseSync;
   roles: unknown;
   apiKeys: Record<string, string>;
+  fetchImpl?: typeof fetch;
 }): Judge {
   return async (candidates) => {
     const lines = candidates
@@ -372,6 +386,7 @@ export function buildJudge(deps: {
     let tokens = 0;
     const bt = createChatTransport(routerFrom(deps.roles as never), {
       apiKeys: deps.apiKeys,
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
       onUsage: (u) => {
         tokens += u.inTokens + u.outTokens;
         try {
@@ -383,7 +398,7 @@ export function buildJudge(deps: {
         } catch { /* 记账失败不炸判定 */ }
       },
     });
-    for await (const ev of bt.chat("express", [{ role: "user", content: prompt }], { containsMemory: false, purpose: "perceive-judge", maxTokens: 900 })) {
+    for await (const ev of bt.chat("night", [{ role: "user", content: prompt }], { containsMemory: true, purpose: "perceive-judge", maxTokens: 900 })) {
       if (ev.type === "delta") out += ev.text;
     }
     return { verdicts: parseVerdicts(out, candidates.length), tokens };

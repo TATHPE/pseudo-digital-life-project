@@ -59,7 +59,7 @@
   }
 
   // 面包屑：现在的「在哪」。分两段，末段加粗。
-  var CRUMB = { home: '工作台', chat: '记录', sess: '会话', mem: '记忆', docs: '文档', cap: '能力', market: '插件市场',
+  var CRUMB = { home: '工作台', chat: '记录', work: '工作', sess: '会话', mem: '记忆', docs: '文档', cap: '能力', market: '插件市场',
     logs: '日志', files: '文件', git: '校样', sys: '系统', cfg: '设置', gap: '还缺', approvals: '待你处理', board: '她收着的', task: '任务', ovw: '能力体检', sto: '存储' };
   function setCrumb(v, extra){
     var el = $('nb-crumb');
@@ -80,13 +80,12 @@
     });
   })();
   // ── 主题 ──────────────────────────────────────
-  // ledger（默认，黑白紧凑）/ hermes（中性灰、宽版式）/ daylight（暖白消费级）/ carbon（深灰工具级）。
-  // 只改 <html data-theme>，结构、数据、接口都不动；服务端也会把它写进首屏，避免闪一下。
-  // 清单与 src/configfile.ts 的 UI_THEMES 保持一致（JS 侧读不到 TS 常量，改一处要改两处，有测试盯）。
-  var UI_THEMES = ['ledger', 'hermes', 'daylight', 'carbon'];
+  // 只维护 Night Garden；旧配置值由服务端归一化为 night，前端任何未知值也回退 night。
+  // 清单与 src/configfile.ts 的 UI_THEMES 保持一致（JS 侧读不到 TS 常量，有测试盯）。
+  var UI_THEMES = ['night'];
   function applyTheme(name){
-    if (UI_THEMES.indexOf(name) > 0) document.documentElement.setAttribute('data-theme', name);
-    else document.documentElement.removeAttribute('data-theme');
+    document.documentElement.setAttribute('data-theme', UI_THEMES.indexOf(name) >= 0 ? name : 'night');
+    syncNavInert();
   }
   // 外壳（2026-11-14）：ui.shell 以前只存不用。现在真的有第二种形态：
   // notebook = 三栏记录本；classic = 单栏专注（收左索引与右切口签，≡ 唤回导航）。
@@ -95,10 +94,23 @@
     if (name === 'classic') h.setAttribute('data-shell', 'classic');
     else h.removeAttribute('data-shell');
   }
-  function shellPeek(on){ document.documentElement.classList.toggle('shell-peek', !!on); }
+  function syncNavInert(){
+    var nav = $('nb-index'), nb = document.querySelector('.nb');
+    if (!nav) return;
+    var drawer = document.documentElement.getAttribute('data-theme') === 'night' && window.matchMedia('(max-width:680px)').matches;
+    var open = document.documentElement.classList.contains('shell-peek') || (nb && nb.classList.contains('companion-nav-open'));
+    nav.inert = drawer && !open;
+  }
+  function shellPeek(on){
+    document.documentElement.classList.toggle('shell-peek', !!on);
+    var b = $('nb-navtoggle'); if (b) { b.setAttribute('aria-expanded', on ? 'true' : 'false'); b.title = on ? '收起导航（Esc）' : '显示导航（Esc 收起）'; }
+    syncNavInert();
+  }
+  window.addEventListener('resize', syncNavInert);
+  syncNavInert();
   function loadTheme(){
     fetch('/api/ui').then(function(r){ return r.json(); }).then(function(j){
-      applyTheme((j && j.theme) || 'carbon');
+      applyTheme((j && j.theme) || 'night');
       applyShell((j && j.shell) || 'notebook');
     }).catch(function(){});
   }
@@ -109,7 +121,13 @@
       e.stopPropagation();
       shellPeek(!document.documentElement.classList.contains('shell-peek'));
     };
-    document.addEventListener('keydown', function(e){ if (e.key === 'Escape') shellPeek(false); });
+    document.addEventListener('keydown', function(e){
+      if (e.key !== 'Escape') return;
+      var nb = document.querySelector('.nb');
+      if (nb && nb.classList.contains('companion-nav-open')) setCompanionNav(false, true);
+      if (!$('nb-tabs').hidden) { openInspector(false); var it = $('nb-inspector-toggle'); if (it) it.focus(); }
+      shellPeek(false);
+    });
     document.addEventListener('click', function(e){
       if (!document.documentElement.classList.contains('shell-peek')) return;
       var x = e.target;
@@ -149,6 +167,57 @@
   function loadMode(){
     fetch('/api/mode').then(function(r){ return r.json(); }).then(function(j){ paintMode((j && j.mode) || 'auto', j && j.resolved); }).catch(function(){});
   }
+  var SURFACE = 'chat';
+  var MEM_ECO = { summary:null, trend:null };
+  function paintSurface(s){
+    SURFACE = s;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-surface]'), function(b){
+      var on = b.getAttribute('data-surface') === s;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
+  document.querySelector('.nb-surface-tabs')?.addEventListener('keydown', function(e){
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
+    var tabs = Array.from(document.querySelectorAll('[data-surface]'));
+    var i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    if (e.key === 'Home') i = 0;
+    else if (e.key === 'End') i = tabs.length - 1;
+    else i = (i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    tabs[i].focus(); tabs[i].click();
+  });
+  function openInspector(on, tab){
+    var box = $('nb-tabs'), toggle = $('nb-inspector-toggle');
+    if (!box || !toggle) return;
+    box.hidden = !on;
+    toggle.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (on && tab != null) showTab(tab);
+    if (!on) { TAB = -1; paintTab(-1); }
+  }
+  function setMode(m){
+    return fetch('/api/mode', { method:'POST', headers:H, body:JSON.stringify({ mode:m }) })
+      .then(function(r){ return r.json(); }).then(function(j){
+        if (!j || !j.ok) throw new Error((j && (j.why || j.error)) || '没切成');
+        paintMode(j.mode, j.resolved);
+        return j;
+      });
+  }
+  function setSurface(s){
+    if (s === 'companion') { go('chat'); companionOn(); paintSurface('companion'); return; }
+    if (COMPANION) companionOff();
+    if (s === 'work') { setMode('work').catch(function(e){ tick(e.message); }); go('work'); }
+    else { setMode('chat').catch(function(e){ tick(e.message); }); go('chat'); }
+    paintSurface(s);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-surface]'), function(b){
+    b.onclick = function(){ setSurface(b.getAttribute('data-surface')); };
+  });
+  var inspectorToggle = $('nb-inspector-toggle');
+  if (inspectorToggle) inspectorToggle.onclick = function(){ openInspector($('nb-tabs').hidden); };
+  var inspectorClose = $('nb-inspector-close');
+  if (inspectorClose) inspectorClose.onclick = function(){ openInspector(false); if (inspectorToggle) inspectorToggle.focus(); };
   // 「还没配好」横幅（2026-11-06）：用户点过「先用着」之后，没有任何痕迹，
   // 一对话就甩一个 401。这里按**真配置**判断，配好就自己消失。
   function checkSetup(){
@@ -163,6 +232,46 @@
         '<a class="nb-btn" href="/welcome">继续配置</a>';
       bar.hidden = false;
     }).catch(function(){});
+  }
+
+  function paintMemoryEcology(){
+    if (!MEM_ECO.summary || !MEM_ECO.trend) return;
+    var sum = MEM_ECO.summary, trend = MEM_ECO.trend;
+    var daily = Array.isArray(trend.daily) ? trend.daily.slice(-7) : [];
+    var max = Math.max.apply(null, [1].concat(daily.map(function(d){ return Number(d.created || 0); })));
+    var bars = $('nb-eco-bars');
+    if (bars) bars.innerHTML = daily.map(function(d){
+      var n = Number(d.created || 0), h = n ? Math.max(6, Math.round(n / max * 34)) : 3;
+      return '<i class="nb-eco-bar' + (n ? ' live' : '') + '" style="height:' + h + 'px" title="' + esc(String(d.date || '')) + ' · 新增 ' + n + ' 条"></i>';
+    }).join('');
+    var stages = {};
+    (sum.byStage || []).forEach(function(x){ stages[x.stage] = Number(x.n || 0); });
+    var layers = {};
+    (sum.byLayer || []).forEach(function(x){ layers[x.layer] = Number(x.n || 0); });
+    var counts = $('nb-eco-counts');
+    if (counts) counts.textContent = '活跃' + (stages.active || 0) + ' · 淡出' + (stages.fading || 0) + ' · 休眠' + (stages.dormant || 0) + ' · 契约' + (layers.contract || 0);
+    var latest = 0;
+    TL.forEach(function(b){ var t = Date.parse(String(b.ts || '')); if (isFinite(t) && t > latest) latest = t; });
+    var quiet = $('nb-eco-silence');
+    if (quiet) {
+      if (!latest) quiet.textContent = '还没有对话，沉默间隔未开始。';
+      else {
+        var ms = Math.max(0, Date.now() - latest), text;
+        if (ms < 60000) text = '不到 1 分钟';
+        else if (ms < 3600000) text = Math.round(ms / 60000) + ' 分钟';
+        else if (ms < 86400000) text = Math.floor(ms / 3600000) + ' 小时' + (ms % 3600000 >= 1800000 ? ' 30 分' : '');
+        else text = Math.floor(ms / 86400000) + ' 天' + Math.floor((ms % 86400000) / 3600000) + ' 小时';
+        quiet.textContent = '距上次 ' + text;
+      }
+    }
+  }
+  function loadMemoryEcology(summary){
+    MEM_ECO.summary = summary;
+    fetch('/api/memories/trend?days=7').then(function(r){ return r.json(); }).then(function(t){
+      MEM_ECO.trend = t; paintMemoryEcology();
+    }).catch(function(){
+      var counts = $('nb-eco-counts'); if (counts) counts.textContent = '生态读数暂时没拿到。';
+    });
   }
 
   function loadState(){
@@ -181,6 +290,23 @@
       }).catch(function(){});
       $('nb-counts').textContent = '关于你 ' + (j.about||0) + ' 条' +
         (j.about7d ? ' · 本周 +' + j.about7d : '') + ' · 断片 ' + (j.outage||0);
+      var chatMeta = $('nb-chat-meta');
+      if (chatMeta) chatMeta.textContent = '记得 ' + (j.total == null ? '…' : j.total) + ' 条 · 关于你 ' + (j.about || 0) + ' 条 · 断片 ' + (j.outage || 0);
+      var memSum = $('nb-memory-summary');
+      if (memSum) memSum.innerHTML = '<b>她记得的</b>' + esc(j.about ? ('关于你的 ' + j.about + ' 条事实与边界') : '还没有关于你的长期记忆') +
+        (j.about7d ? '；本周新增 ' + j.about7d + ' 条。' : '。');
+      fetch('/api/memories?scope=about&limit=1').then(function(r){ return r.json(); }).then(function(rows){
+        if (!Array.isArray(rows) || !rows.length || !memSum) return;
+        memSum.innerHTML = '<b>她记得的</b>' + esc(String(rows[0].text || '').slice(0, 90)) + ' <span class="nb-ev"><span>#' + esc(rows[0].id) + '</span></span>';
+      }).catch(function(){});
+      fetch('/api/proposals?status=open').then(function(r){ return r.json(); }).then(function(rows){
+        var n = Array.isArray(rows) ? rows.length : 0;
+        var att = $('nb-attention-summary');
+        if (!att) return;
+        att.hidden = n === 0;
+        att.innerHTML = '<b>需要你留意</b>' + (n ? ('有 ' + n + ' 件事等你点头。') : '没有待确认事项。');
+      }).catch(function(){});
+      loadMemoryEcology(j);
     }).catch(function(){});
     fetch('/api/profile/gaps').then(function(r){ return r.json(); }).then(function(j){
       var g = (j && j.gaps) || [];
@@ -192,6 +318,7 @@
   function loadTimeline(){
     return fetch('/api/timeline').then(function(r){ return r.json(); }).then(function(blocks){
       TL = blocks || [];
+      paintMemoryEcology();
       // 不在对话中途时，右栏显示**最近一轮**的过程（payload.trace 一直在库里）
       if (!BUSY) {
         for (var i = TL.length - 1; i >= 0; i--) {
@@ -202,6 +329,7 @@
       }
       renderDays();
       renderLog();
+      if (SURFACE === 'work') renderWorkProcess();
     }).catch(function(){});
   }
 
@@ -533,6 +661,7 @@
     var panel = $('nb-panel');
     if (TAB === i) { TAB = -1; panel.hidden = true; paintTab(-1); return; }
     TAB = i; panel.hidden = false; paintTab(i);
+    var toggle = $('nb-inspector-toggle'); if (toggle) toggle.setAttribute('aria-expanded', 'true');
     var d = window.__dossier || {};
     if (i === 0) {
       panel.innerHTML = '<h3>等你点头</h3><div class="nb-empty">读取中…</div>';
@@ -651,17 +780,18 @@
               if (TAB === 4) paintTrace();
               if (turnMode === 'work') {
                 procAppend('think', '想', ev.text, 2000);
+                if (SURFACE === 'work') renderWorkProcess();
                 // 这一步的草稿已进过程轨，回答区清出来留给结论（末步的 delta 才是回答）
                 var lw = $('nb-live'); if (lw) lw.textContent = '';
               }
             } else if (ev.type === 'tool') {
               TRACE.push({ k: 'tool', t: toolLine(ev).slice(0, 300) });
               if (TAB === 4) paintTrace();
-              if (turnMode === 'work') procAppend('tool', '用', toolLine(ev), 300);
+              if (turnMode === 'work') { procAppend('tool', '用', toolLine(ev), 300); if (SURFACE === 'work') renderWorkProcess(); }
             } else if (ev.type === 'tool_result') {
               TRACE.push({ k: 'res', t: String(ev.result || '').slice(0, 1200), ms: ev.ms });
               if (TAB === 4) paintTrace();
-              if (turnMode === 'work') procAppend('res', '果', String(ev.result || '').slice(0, 200) + (ev.ms != null ? ' · ' + ev.ms + 'ms' : ''), 400);
+              if (turnMode === 'work') { procAppend('res', '果', String(ev.result || '').slice(0, 200) + (ev.ms != null ? ' · ' + ev.ms + 'ms' : ''), 400); if (SURFACE === 'work') renderWorkProcess(); }
             } else if (ev.type === 'error') {
               TRACE.push({ k: 'err', t: String(ev.message || '').slice(0, 300) });
               if (TAB === 4) paintTrace();
@@ -682,7 +812,7 @@
       var sb = $('nb-stop'); if (sb) sb.hidden = true;
     TRACE = [];
     if (TAB === 4) paintTrace();   // 过程片收起来：它常驻会一直盖着正文
-      go('chat');
+      go(turnMode === 'work' ? 'work' : 'chat');
       return loadTimeline().then(function(){
         loadState(); loadTabs();
         requestAnimationFrame(function(){ $('nb-page').scrollTop = $('nb-page').scrollHeight; });
@@ -1302,36 +1432,98 @@
 
     paint();
   }
+  function currentTrace(){
+    if (TRACE && TRACE.length) return TRACE;
+    for (var i = TL.length - 1; i >= 0; i--) {
+      var b = TL[i];
+      if (b.type === 'msg' && b.role === 'agent' && b.trace && b.trace.length) return b.trace;
+    }
+    return [];
+  }
+  function renderWorkProcess(){
+    var box = $('nb-work-process');
+    if (!box) return;
+    var tr = currentTrace();
+    box.innerHTML = tr.length ? stepsHtml(tr) : '<div class="nb-work-empty">这一轮还没有动作。发一句工作需要她处理的事，过程会在这里长出来。</div>';
+  }
+  function workView(){
+    renderWorkProcess();
+    var plan = $('nb-work-plan'), art = $('nb-work-artifacts');
+    if (!plan || !art) return;
+    plan.innerHTML = '<div class="nb-work-empty">读取中…</div>';
+    art.innerHTML = '<div class="nb-work-empty">读取中…</div>';
+    Promise.all([
+      fetch('/api/tasks').then(function(r){ return r.json(); }).catch(function(){ return {}; }),
+      fetch('/api/dossier').then(function(r){ return r.json(); }).catch(function(){ return {}; }),
+      fetch('/api/nightlog').then(function(r){ return r.json(); }).catch(function(){ return []; }),
+      fetch('/api/activity?limit=6').then(function(r){ return r.json(); }).catch(function(){ return []; }),
+    ]).then(function(res){
+      var tasks = ((res[0] && res[0].tasks) || []).filter(function(t){ return t.status === 'active' || t.status === 'paused'; });
+      var dossier = res[1] || {}, changes = dossier.changes || [];
+      var nights = Array.isArray(res[2]) ? res[2] : [];
+      var acts = Array.isArray(res[3]) ? res[3] : [];
+      var nt = $('nb-ntask'); if (nt) nt.textContent = String(tasks.length);
+      plan.innerHTML = tasks.length ? tasks.map(function(t){
+        var steps = (t.steps || []).slice(-4).map(function(x){
+          var mark = x.ok === false ? '×' : x.verified === false ? '?' : '✓';
+          return '<div class="nb-work-step"><span class="s">' + mark + '</span><span>' + esc(x.intent) + '</span></div>';
+        }).join('');
+        return '<div class="nb-card"><div class="t">#' + t.id + ' ' + esc(t.goal) + '</div>' +
+          '<div class="s">' + esc(t.status === 'paused' ? '挂起 · 等你' : '进行中') + ' · ' + (t.steps || []).length + ' 步</div>' + steps +
+          '<div class="nb-actrow"><button class="nb-btn" data-wtick="' + t.id + '">' + (t.status === 'paused' ? '继续' : '推进一步') + '</button>' +
+          (t.status === 'active' ? '<button class="nb-btn" data-wpause="' + t.id + '">挂起</button>' : '') + '</div></div>';
+      }).join('') : '<div class="nb-work-empty">还没有进行中的任务。去「任务」页建一个，或直接在工作输入框里交代多步工作。</div>';
+      var lines = [];
+      changes.slice(0,5).forEach(function(c){ lines.push('<div class="nb-work-step"><span class="s">改</span><span>' + esc(c.verb || '动作') + ' · ' + esc(String(c.argv || '').slice(0,70)) + '</span></div>'); });
+      nights.slice(0,3).forEach(function(n){ lines.push('<div class="nb-work-step"><span class="s">夜</span><span>' + esc(n.title || n.kind || '闲时整理') + '</span></div>'); });
+      acts.slice(0,3).forEach(function(a){ lines.push('<div class="nb-work-step"><span class="s">她</span><span>' + esc(a.title || a.id || '自己的活动') + '</span></div>'); });
+      art.innerHTML = lines.length ? lines.join('') : '<div class="nb-work-empty">还没有留下产物。完成的改动、夜间整理和她的活动会出现在这里。</div>';
+      Array.prototype.forEach.call(plan.querySelectorAll('[data-wtick],[data-wpause]'), function(b){
+        b.onclick = function(){
+          var tickIt = b.hasAttribute('data-wtick');
+          var action = tickIt ? 'tick' : 'pause';
+          var id = Number(b.getAttribute(tickIt ? 'data-wtick' : 'data-wpause'));
+          b.disabled = true;
+          fetch('/api/tasks', { method:'POST', headers:H, body:JSON.stringify({ action:action, id:id }) })
+            .then(function(r){ return r.json(); }).then(function(j){
+              if (j && j.error) tick(j.why || j.error);
+              workView();
+            }).catch(function(){ tick('工作步骤没推进'); workView(); });
+        };
+      });
+    });
+    var refresh = $('nb-work-refresh');
+    if (refresh) refresh.onclick = workView;
+  }
   function go(v){
     VIEW = v;
     BOARD = false;
-    if (COMPANION && v !== 'chat') companionOff();
+    if (COMPANION && v !== 'chat' && v !== 'work') companionOff();
     Array.prototype.forEach.call(document.querySelectorAll('.nb-go[data-v]'), function(x){
       x.className = 'nb-go' + (x.getAttribute('data-v') === v ? ' cur' : '');
-      // 选中态同时给念屏（a11y 审计 P2）
       if (x.getAttribute('data-v') === v) x.setAttribute('aria-current', 'page');
       else x.removeAttribute('aria-current');
     });
     var home = v === 'home';
     var chat = v === 'chat';
-    setCrumb(home ? 'home' : chat ? 'chat' : v);
+    var work = v === 'work';
+    if (chat || work) paintSurface(chat ? 'chat' : 'work');
+    else if (!COMPANION) paintSurface('manage');
+    setCrumb(home ? 'home' : chat ? 'chat' : work ? 'work' : v);
     updateLatest();
-    // 三块面一次只露一块：工作台 / 记录（对话） / 其余（记忆/文档/设置…）
     showHome(home);
-    $('nb-log').hidden = !chat;
     $('nb-board').hidden = true;
-    $('nb-view').hidden = home || chat;
-    var cb = $('nb-composer'); if (cb) cb.hidden = !chat;
-    // 记录页是纯文字：右栏那四个切口是工作台的东西，不该跟着对话流杵在旁边
-    // 记录页保留右栏（用户明确要它在对话里；我先前按「记录本也是文字吧」把它撤了，那是猜错了）
-    var tb = $('nb-tabs'); if (tb) tb.hidden = home;
-    var railGone = home;
-    var cbx = $('nb-composer'); if (cbx) cbx.style.right = railGone ? '0px' : '52px';
-    var tk = document.querySelector('.nb-tick'); if (tk) tk.style.right = railGone ? '0px' : '52px';
+    $('nb-view').hidden = home || chat || work;
+    $('nb-chat-surface').hidden = !chat;
+    $('nb-work-surface').hidden = !work;
+    var cb = $('nb-composer'); if (cb) cb.hidden = !(chat || work);
+    var tb = $('nb-tabs');
+    if (home) openInspector(false);
     $('nb-board-btn').className = 'nb-go';
     var el = $('nb-view');
     if (home) { $('nb-page').scrollTop = 0; return; }
     if (chat) { AT_BOTTOM = true; $('nb-page').scrollTop = $('nb-page').scrollHeight; return; }
+    if (work) { workView(); $('nb-page').scrollTop = 0; return; }
     if (v === 'mem') memView('');
     else if (v === 'docs') docsView();
     else if (v === 'cap') capView();
@@ -2624,6 +2816,7 @@
   var CP_HIST_N = 6, TL_DIRTY = false;
   // 默认只露最近两条（你 + 她），更早的折起来；展开/收起的状态记在本地，下次进来还是你上次选的样子
   var CP_EXPANDED = false;
+  var CP_SEND_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4m-5 5 5-5 5 5"/></svg>';
   try { CP_EXPANDED = localStorage.getItem('jj.cp.log.expanded') === '1'; } catch (e) {}
   function cpLogCount(){ var l = $('cp-log'); return l ? l.querySelectorAll('.cp-line').length : 0; }
   function cpMoreSync(){
@@ -2633,7 +2826,7 @@
     // 行必须留在滚动容器里，鼠标滚轮才能往上翻回去看
     log.classList.toggle('clip', !CP_EXPANDED);
     btn.hidden = hiddenN <= 0;
-    btn.textContent = CP_EXPANDED ? '收起' : ('↑ 之前 ' + hiddenN + ' 条');
+    btn.innerHTML = CP_EXPANDED ? '收起' : ('<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3m-4 4 4-4 4 4"/></svg>之前 ' + hiddenN + ' 条');
   }
   var cpMoreBtn = $('cp-more');
   if (cpMoreBtn) cpMoreBtn.onclick = function(){
@@ -2802,8 +2995,20 @@
     var inp = $('cp-say'); if (inp) inp.focus();
   };
 
+  function setCompanionNav(on, restoreFocus){
+    var nb = document.querySelector('.nb');
+    if (!nb) return;
+    nb.classList.toggle('companion-nav-open', on);
+    var b = $('cp-nav'); if (b) b.setAttribute('aria-expanded', on ? 'true' : 'false');
+    syncNavInert();
+    if (!on && restoreFocus && b) b.focus();
+  }
   function companionOn(){
     COMPANION = true;
+    paintSurface('companion');
+    openInspector(false);
+    shellPeek(false);
+    setCompanionNav(false);
     document.querySelector('.nb').classList.add('companion-on');
     var cp = $('nb-companion'); if (cp) cp.hidden = false; // 去掉 hidden，否则被 [hidden]!important 压住
     var oc = $('nb-composer'); if (oc) oc.hidden = true; // 原文字输入栏在 .nb 之外，CSS 选择器够不到，这里直接藏
@@ -2817,7 +3022,9 @@
   }
   function companionOff(){
     COMPANION = false;
+    if (SURFACE === 'companion') paintSurface('chat');
     document.querySelector('.nb').classList.remove('companion-on');
+    setCompanionNav(false);
     var cp = $('nb-companion'); if (cp) cp.hidden = true;
     var oc = $('nb-composer'); if (oc) oc.hidden = false;
     var t = $('nb-companion-toggle'); if (t) t.classList.remove('on');
@@ -2833,7 +3040,7 @@
     CP_BUSY = true;
     // 忙碌时这颗键变成「停止」：这是**唯一**的中断入口，切视图不再偷偷把回答掐掉
     var send = $('cp-send');
-    if (send) { send.disabled = false; send.dataset.stop = '1'; send.textContent = '■'; send.title = '停止这一轮'; }
+    if (send) { send.disabled = false; send.dataset.stop = '1'; send.innerHTML = '<span class="cp-stop-label">停止</span>'; send.title = '停止这一轮'; send.setAttribute('aria-label', '停止这一轮'); }
     CP_STOPPED = false;
     // 发了新话就回到底部跟着这一轮走 —— 哪怕刚刚正翻在历史里
     CP_AT_BOTTOM = true;
@@ -2870,7 +3077,7 @@
       return pump();
     }).then(function(){
       CP_BUSY = false; CP_AC = null;
-      if (send) { send.dataset.stop = '0'; send.textContent = '↑'; send.title = '发送'; send.disabled = false; }
+      if (send) { send.dataset.stop = '0'; send.innerHTML = CP_SEND_ICON; send.title = '发送'; send.setAttribute('aria-label', '发送'); send.disabled = false; }
       if (bt) bt.className = 'cp-tx';
       if (!reply && bt){ var bd0 = cpBodyOf(bt); if (bd0) bd0.textContent = CP_STOPPED ? '（已停止）' : '（这一轮没接上）'; }
       // 换成渲染好的正文 + 工具胶囊；回读失败就退回刚流下来的纯文字（至少不丢内容），
@@ -2891,7 +3098,7 @@
       } else { cpState('在发呆'); }
     }).catch(function(){
       CP_BUSY = false; CP_AC = null;
-      if (send) { send.dataset.stop = '0'; send.textContent = '↑'; send.title = '发送'; send.disabled = false; }
+      if (send) { send.dataset.stop = '0'; send.innerHTML = CP_SEND_ICON; send.title = '发送'; send.setAttribute('aria-label', '发送'); send.disabled = false; }
       if (bt){ bt.className = 'cp-tx'; var bd1 = cpBodyOf(bt); if (bd1) bd1.textContent = CP_STOPPED ? '（已停止）' : '（这一轮没接上，看看右上角状态）'; }
       if (CP_STOPPED) TL_DIRTY = true;
       var box2 = $('cp-input-box');
@@ -2902,8 +3109,13 @@
     });
   }
   var cpTgl = $('nb-companion-toggle');
-  if (cpTgl) cpTgl.onclick = function(){ if (COMPANION){ companionOff(); go('chat'); } else { go('chat'); companionOn(); } };
+  if (cpTgl) cpTgl.onclick = function(){ setSurface('companion'); };
   var cpExit = $('cp-exit'); if (cpExit) cpExit.onclick = function(){ companionOff(); go('chat'); };
+  var cpNav = $('cp-nav');
+  if (cpNav) cpNav.onclick = function(){
+    var nb = document.querySelector('.nb');
+    setCompanionNav(!nb.classList.contains('companion-nav-open'));
+  };
   var cpBgBtn = $('cp-bg'); if (cpBgBtn) cpBgBtn.onclick = function(){
     // 在设置页配好的背景列表里循环；选择写回服务端，设置页与这里永远一致
     var list = (CP_PAL && CP_PAL.backgrounds) || [];
@@ -2917,7 +3129,7 @@
   var cpSnd = $('cp-sound'); if (cpSnd) cpSnd.onclick = function(){
     CP_SOUND = !CP_SOUND;
     cpSnd.setAttribute('aria-pressed', CP_SOUND ? 'true' : 'false');
-    cpSnd.textContent = CP_SOUND ? '🔊' : '🔇';
+    cpSnd.textContent = CP_SOUND ? '声音' : '静音';
     if (!CP_SOUND && window.JJPal && window.JJPal.stop) window.JJPal.stop();
     // 写进 config.json，刷新/重开都认这个；音量、音色等细项在设置页「声音」里自己填
     jsend('PUT', '/api/ui', { sound: CP_SOUND })
@@ -3366,7 +3578,7 @@
         '<span class="nb-empty">第 ' + esc(String(gen.index == null ? '—' : gen.index)) + ' 代</span></div>' +
         '<div class="nb-opts" id="cf-pfiles">' +
         (persona.editable || ['core']).map(function(f, i){
-          return '<button class="nb-opt' + (i === 0 ? ' on' : '') + '" data-pfile="' + esc(f) + '">' + esc(f) + '</button>';
+          return '<button type="button" class="nb-opt' + (i === 0 ? ' on' : '') + '" data-pfile="' + esc(f) + '" aria-pressed="' + (i === 0 ? 'true' : 'false') + '">' + esc(f) + '</button>';
         }).join('') + '</div>' +
         '<textarea id="cf-ptext" class="nb-search" style="min-height:150px;width:100%;font-family:var(--mono);font-size:12px;line-height:1.7"></textarea>' +
         '<div class="nb-actrow"><button class="nb-btn" id="cf-psave">保存这块</button>' +
@@ -3543,12 +3755,11 @@
             '">' + x[1] + '</button>';
         }).join('') + '</div></div>' +
         '<div class="nb-opts" id="cf-theme">' +
-        [['ledger','记录本（黑白 · 紧凑）'],['hermes','Hermes（中性灰 · 宽版式）'],
-         ['daylight','Daylight（暖白 · 圆角卡片）'],['carbon','Carbon（深灰 · 圆角卡片）']].map(function(x){
-          return '<button class="nb-opt" data-theme="' + x[0] + '">' + x[1] + '</button>';
+        [['night','Night Garden · 夜生花园']].map(function(x){
+          return '<button type="button" class="nb-opt on" data-theme="' + x[0] + '" aria-pressed="true">' + x[1] + '</button>';
         }).join('') + '</div>' +
-        '<div class="nb-actrow"><span class="nb-empty">切了立刻生效，不用重启。这几档是内置版式 / 片头，' +
-        '不是我能随便造的值；其余配置请用页首的「直接编辑配置 JSON」自己写。</span></div></div>');
+        '<div class="nb-actrow"><span class="nb-empty">只维护这一套设计系统；旧主题配置值会自动回退 night。' +
+        '其余配置请用页首的「直接编辑配置 JSON」自己写。</span></div></div>');
       html += sec('开机片头',
         '<div class="nb-form">' +
         '<div class="nb-opts" id="cf-splash">' +
@@ -3847,7 +4058,9 @@
         var t = $('cf-ptext');
         if (t) t.value = String(pFiles[pCur] || '');
         Array.prototype.forEach.call(box.querySelectorAll('[data-pfile]'), function(x){
-          x.className = 'nb-opt' + (x.getAttribute('data-pfile') === pCur ? ' on' : '');
+          var on = x.getAttribute('data-pfile') === pCur;
+          x.className = 'nb-opt' + (on ? ' on' : '');
+          x.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
       }
       Array.prototype.forEach.call(box.querySelectorAll('[data-pfile]'), function(b){
@@ -3888,10 +4101,12 @@
         };
       });
       // 主题：点一下立刻换（同时存进 config）
-      var curTheme = UI_THEMES.indexOf(ui.theme) > 0 ? ui.theme : 'carbon';
+      var curTheme = UI_THEMES.indexOf(ui.theme) >= 0 ? ui.theme : 'night';
       function paintTheme(){
         Array.prototype.forEach.call(box.querySelectorAll('[data-theme]'), function(x){
-          x.className = 'nb-opt' + (x.getAttribute('data-theme') === curTheme ? ' on' : '');
+          var on = x.getAttribute('data-theme') === curTheme;
+          x.className = 'nb-opt' + (on ? ' on' : '');
+          x.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
       }
       paintTheme();
@@ -3902,7 +4117,7 @@
           applyTheme(v);
           paintTheme();
           fetch('/api/ui', { method: 'PUT', headers: H, body: JSON.stringify({ theme: v }) })
-            .then(function(r){ return r.json(); }).then(function(j){ tick(j.ok ? ('主题：' + ({hermes:'Hermes',daylight:'Daylight',carbon:'Carbon'}[v] || '记录本')) : (j.error || '没存成')); });
+            .then(function(r){ return r.json(); }).then(function(j){ tick(j.ok ? '主题：Night Garden · 夜生花园' : (j.error || '没存成')); });
         };
       });
 
@@ -4395,16 +4610,14 @@
   if (modeChip) modeChip.onclick = function(){
     var next = MODE_AUTO ? 'chat' : (modeChip.textContent.indexOf('工作') >= 0 ? 'auto' : 'work');
     modeChip.disabled = true;
-    fetch('/api/mode', { method: 'POST', headers: H, body: JSON.stringify({ mode: next }) })
-      .then(function(r){ return r.json(); }).then(function(j){
-        if (j && j.ok) {
-          paintMode(j.mode, j.mode === 'auto' ? MODE_RESOLVED : undefined);
-          tick(j.mode === 'auto' ? '自动：按每句话自己判断该用哪档'
-            : j.mode === 'work' ? '固定工作模式：简报更长、允许更多步'
-            : '固定聊天模式：简报更短、更省');
-        } else tick('没切成');
-        modeChip.disabled = false;
-      }).catch(function(){ modeChip.disabled = false; tick('没切成'); });
+    setMode(next).then(function(j){
+      if (next === 'work') go('work');
+      else if (next === 'chat') go('chat');
+      tick(next === 'auto' ? '自动：按每句话自己判断该用哪档'
+        : next === 'work' ? '固定工作模式：计划、过程与产物已展开'
+        : '固定聊天模式：只保留回答与必要引用');
+      modeChip.disabled = false;
+    }).catch(function(e){ modeChip.disabled = false; tick(e.message || '没切成'); });
   };
   loadTheme();
   loadMode();
@@ -4416,6 +4629,8 @@
     var v = m ? m[1] : '';
     if (v === 'board') { go('home'); setTimeout(function(){ Board(true); }, 120); return; }
     if (v === 'chat') { go('chat'); return; }
+    if (v === 'work') { go('work'); return; }
+    if (v === 'companion') { setSurface('companion'); return; }
     if (['mem','docs','cap','ovw','sto','market','git','cfg','gap','task','sess','approvals','logs','files'].indexOf(v) >= 0) { setTimeout(function(){ go(v); }, 120); return; }
     // 没有 ?view= 时**默认进记录**：打开就该是「今天 + 最近一轮会话」，不是工作台
     if (!v && location.search.indexOf("pal=1") < 0) { go('chat'); return; }

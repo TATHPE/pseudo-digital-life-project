@@ -113,6 +113,30 @@ test("D-3 跑一次：写回执、记配额、失败也要有回执", async () =
   assert.equal(calls, 1);
 });
 
+test("D-3 并发认领：两个调度进程同时到点，只执行一个", async () => {
+  const home = H();
+  const now = at(2026, 10, 30, 9, 5);
+  addStanding(home, {
+    id: "race", when: "daily 09:00", template: "node.run_script",
+    because: "验证两个调度进程不会把同一件事跑两遍", notify: "panel", maxPerDay: 1,
+  }, at(2026, 10, 30, 8));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let entered!: () => void;
+  const firstEntered = new Promise<void>((resolve) => { entered = resolve; });
+  let calls = 0;
+  const p1 = runDue({ home, now, run: async () => { calls++; entered(); await gate; return { ok: true, output: "first" }; } });
+  await firstEntered;
+  const second = await runDue({ home, now, run: async () => { calls++; return { ok: true, output: "second" }; } });
+  assert.equal(second.ran.length, 0);
+  assert.ok(second.skipped.some((x) => x.why.includes("已认领")));
+  release();
+  const first = await p1;
+  assert.equal(first.ran.length, 1);
+  assert.equal(calls, 1);
+  assert.equal(listStanding(home)[0]!.countToday, 1);
+});
+
 test("D-3 回执没人读 → 自动停用（这条是 D-3 的核心保险）", async () => {
   const home = H();
   addStanding(home, {

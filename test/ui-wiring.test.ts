@@ -377,6 +377,48 @@ test("对话预算开关（2026-11-16）：设置页可切，且说清只取消�
   assert.ok(NB.includes("'对话预算'"), "新节要进默认分组表，否则从页面消失");
 });
 
+test("Night Garden：聊天 / 工作 / 陪伴是三个显式表面，抽屉状态可键盘收回", () => {
+  const TPL = readFileSync(new URL("../src/web/notebook.ts", import.meta.url), "utf8");
+  assert.ok(TPL.includes('role="tablist" aria-label="相处表面"'), "三个表面要有明确的 tablist");
+  for (const id of ["chat", "work", "companion"]) {
+    assert.ok(TPL.includes(`data-surface="${id}"`), `缺少 ${id} 表面入口`);
+    assert.ok(TPL.includes(`aria-controls="nb-${id}-surface"`) || (id === "companion" && TPL.includes('aria-controls="nb-companion"')), `${id} 入口要控制对应面板`);
+  }
+  assert.ok(TPL.includes('id="nb-work-surface" role="tabpanel"') && TPL.includes("hidden>"), "工作面板默认隐藏");
+  assert.ok(TPL.includes('id="nb-tabs" aria-label="上下文观察窗" hidden'), "观察窗默认收起，不和工作内容重复");
+  assert.ok(NB.includes("['ArrowLeft','ArrowRight','Home','End']"), "表面切换要支持方向键 / Home / End");
+  assert.ok(NB.includes("function setCompanionNav") && NB.includes("setCompanionNav(false, true)"), "Esc 要收起陪伴导航并归还焦点");
+  assert.ok(NB.includes("if (!$('nb-tabs').hidden) { openInspector(false)"), "Esc 要收起观察窗");
+  assert.ok(NB.includes("openInspector(false);\n    shellPeek(false);\n    setCompanionNav(false);"), "进陪伴时先收起观察窗与导航");
+  assert.ok(TPL.includes("@media(max-width:680px)"), "窄屏要有独立的导航与陪伴布局");
+  assert.ok(!TPL.includes(">≡<") && !TPL.includes(">×<") && !TPL.includes(">↑<"), "新外壳的图标要用内联 SVG，不用 Unicode 符号");
+  assert.ok(!NB.includes("send.textContent = '■'"), "停止按钮不能用方块符号");
+  assert.ok(TPL.includes('id="nb-say" rows="1" placeholder="说点什么" aria-label="说点什么"'), "记录本输入要有程序化标签");
+  assert.ok(TPL.includes('id="cp-say" rows="1"') && TPL.includes('aria-label="和鲸鲸说点什么"'), "陪伴输入要有程序化标签");
+  assert.ok(TPL.includes('html[data-theme="night"] .nb-opt{'), "Night Garden 要覆盖旧主题的选项按钮变量契约");
+  assert.ok(TPL.includes('html[data-theme="night"] .nb-opt.on{') && TPL.includes('text-decoration:underline'), "选中态不能只靠颜色");
+  assert.ok(NB.includes('data-pfile="\' + esc(f) + \'" aria-pressed="'), "人格块切换要暴露 aria-pressed");
+});
+
+test("Night Garden：设置页只暴露单一主题，旧主题按钮与视觉分支移除", () => {
+  const TPL = readFileSync(new URL("../src/web/notebook.ts", import.meta.url), "utf8");
+  assert.ok(NB.includes("var UI_THEMES = ['night'];"), "前端主题清单只留 night");
+  assert.ok(NB.includes("Night Garden · 夜生花园") && NB.includes("旧主题配置值会自动回退 night"), "设置页说明单主题与兼容回退");
+  assert.ok(!NB.includes("data-theme=\"ledger\"") && !NB.includes("data-theme=\"hermes\"") && !NB.includes("data-theme=\"daylight\"") && !NB.includes("data-theme=\"carbon\""), "旧四档按钮不能再出现");
+  assert.ok(!TPL.includes('html[data-theme="hermes"]') && !TPL.includes('html[data-theme="daylight"]') && !TPL.includes('html[data-theme="carbon"]'), "旧主题专用 CSS 要删除");
+  assert.ok(TPL.includes("--void:#0d1714") && TPL.includes("--surface:#f2efe6"), "Night Garden 变量应收敛到根 token");
+});
+
+test("Night Garden：记忆生态读数来自真实汇总与趋势，不编历史权重", () => {
+  const TPL = readFileSync(new URL("../src/web/notebook.ts", import.meta.url), "utf8");
+  assert.ok(TPL.includes('class="nb-eco" aria-label="记忆生态"'), "左栏要有记忆生态签名");
+  assert.ok(NB.includes("fetch('/api/memories/trend?days=7')"), "近七天柱子只能读真实新增趋势");
+  assert.ok(NB.includes("sum.byStage") && NB.includes("sum.byLayer"), "活跃 / 衰减 / 契约数来自汇总接口");
+  assert.ok(NB.includes("Date.parse(String(b.ts || ''))"), "沉默间隔从时间线真实时间戳计算");
+  const body = NB.slice(NB.indexOf("function paintMemoryEcology"), NB.indexOf("function loadMemoryEcology"));
+  assert.ok(!body.includes("avgWeight"), "生态栏不把当前衰减冒充逐日历史");
+});
+
 test("插件市场（2026-11-17）：在侧边栏有独立页，不在设置里藏着", () => {
   const TPL = readFileSync(new URL("../src/web/notebook.ts", import.meta.url), "utf8");
   assert.ok(TPL.includes('data-v="market"'), "侧边栏要有「插件市场」入口");

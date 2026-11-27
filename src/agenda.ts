@@ -16,6 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFile } from "./fsx.ts";
 import type { DatabaseSync } from "node:sqlite";
+import { filterOutbound, type OutboundMode } from "./outbound.ts";
 
 export interface AgendaItem {
   id: string;
@@ -142,10 +143,32 @@ export function refreshFromFacts(db: DatabaseSync, home: string, now = new Date(
   return { added, skipped };
 }
 
-/** 给简报用：最多 2 条，且每条带出处（她可以主动提，也可以等被问） */
-export function agendaForBrief(home: string, limit = 2): string[] {
-  return openItems(home)
-    .sort((a, b) => a.at.localeCompare(b.at))      // 越早惦记的越靠前
-    .slice(0, limit)
-    .map((x) => `${x.text}（我惦记着，因为${x.why || "还没了结"}）`);
+/** 给简报用：最多 2 条，且每条带出处（她可以主动提，也可以等被问）。
+ *  云端载荷按出处记忆的 sensitivity/taint 物理剔除；未知出处默认 local_only。 */
+export function agendaForBrief(
+  home: string,
+  limit = 2,
+  opts: { db?: DatabaseSync; outbound?: OutboundMode } = {},
+): string[] {
+  const items = openItems(home).sort((a, b) => a.at.localeCompare(b.at));
+  const rows = items.map((x) => {
+    let sensitivity: "local_only" | "shareable" = "local_only";
+    let taint: "trusted" | "external" = "trusted";
+    if (opts.db) {
+      const mem = /^mem:(\d+)$/.exec(x.from);
+      const link = /^link:(\d+):(\d+):/.exec(x.from);
+      const ids = mem ? [Number(mem[1])] : link ? [Number(link[1]), Number(link[2])] : [];
+      if (ids.length) {
+        const got = opts.db.prepare(
+          `SELECT sensitivity,taint FROM memories WHERE id IN (SELECT value FROM json_each(?))`,
+        ).all(JSON.stringify(ids)) as Array<{ sensitivity: string; taint: string }>;
+        if (got.length === ids.length) {
+          sensitivity = got.every((r) => r.sensitivity === "shareable") ? "shareable" : "local_only";
+          taint = got.some((r) => r.taint === "external") ? "external" : "trusted";
+        }
+      }
+    }
+    return { text: `${x.text}（我惦记着，因为${x.why || "还没了结"}）`, sensitivity, taint };
+  });
+  return filterOutbound(rows, opts.outbound ?? "local").slice(0, limit).map((x) => x.text);
 }

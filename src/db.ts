@@ -87,6 +87,12 @@ export function openDb(path: string): Db {
       ensureColumn(db, "memory_links", "why", "TEXT");
       ensureColumn(db, "memory_links", "valid_to", "TEXT");
     }
+    if (Number(cur.value) < 14) {
+      ensureColumn(db, "observations", "sensitivity", "TEXT NOT NULL DEFAULT 'local_only'");
+      ensureColumn(db, "observations", "taint", "TEXT NOT NULL DEFAULT 'trusted'");
+      // 旧 observation 没有分类：公开网页见闻可出网，本地系统/文件/日程默认留在本机。
+      db.prepare("UPDATE observations SET sensitivity=CASE WHEN source='web.read' THEN 'shareable' ELSE 'local_only' END, taint=CASE WHEN source='web.read' THEN 'external' ELSE 'trusted' END").run();
+    }
     db.prepare("UPDATE meta SET value=? WHERE key='schema_version'").run(String(SCHEMA_VERSION));
   }
   return { db, vecLoaded, path };
@@ -105,6 +111,19 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, type: str
 
 export function setMeta(db: DatabaseSync, key: string, value: string): void {
   db.prepare("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
+}
+
+/** 多步写入的唯一事务入口：拿写锁，失败整体回滚。 */
+export function transaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const out = fn();
+    db.exec("COMMIT");
+    return out;
+  } catch (e) {
+    try { db.exec("ROLLBACK"); } catch { /* 原异常优先 */ }
+    throw e;
+  }
 }
 
 /** 启动自检（18 §1.3）：quick_check + 指纹。integrity_check 太重，只在 unclean 时跑 */

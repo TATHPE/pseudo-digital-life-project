@@ -8,7 +8,7 @@ export interface AppConfig {
   roles: Record<string, RoleConfig>;
   ollama: string;
   /** chat = 靠记忆召回（默认）；work = 带最近几轮历史 + 更宽的预算 */
-  mode?: "chat" | "work";
+  mode?: "chat" | "work" | "auto";
   /**
    * 每日预算（2026-11-19）：配置文件里 `budget.dailyUsd` 一直存在、却**没人读** ——
    * 面板上的「$2/天」是 status.ts 的常量兜底，改配置不生效。放在这里，

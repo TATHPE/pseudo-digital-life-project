@@ -16,7 +16,8 @@ import { search, searchDocs } from "../retrieve.ts";
 import { buildBrief } from "../brief.ts";
 import { loadPersona } from "../persona.ts";
 import { expenseLine } from "./state.ts";
-import {readFileConfig, normalizeAgentName, UI_THEMES} from "../configfile.ts";
+import {readFileConfig, normalizeAgentName, normalizeTheme} from "../configfile.ts";
+import { filterOutbound } from "../outbound.ts";
 import { capabilities } from "../capabilities.ts";
 import { preflight } from "../preflight.ts";
 import {listProposals} from "../proposals.ts";
@@ -70,7 +71,7 @@ export interface WebDeps {
   getConfig: () => { roles: Record<string, { provider: string; model: string; baseUrl?: string }>; ollama: string };
   home: string;
   tools?: ToolRegistry;
-  getChat?: () => ChatFn;
+  getChat?: (mode?: Mode) => ChatFn;
   /** 云端能不能用（有 key 才算）。没有就整轮走本地、不给工具 */
   cloudReady?: () => boolean;
 
@@ -332,8 +333,8 @@ export function createWebServer(deps: WebDeps) {
           const splash2 = bootMod2.splashMode(readFileConfig(deps.home).ui);
           const bootHtml = splash2 === "off" ? "" : bootMod2.bootOverlay(splash2 === "simple" ? "simple" : "full");
           // 主题也要跟主面板一致：否则引导页是碳黑、进主界面突然变日光（2026-11-19）
-          const thW = readFileConfig(deps.home).ui?.theme ?? "carbon";
-          const themeAttrW = thW !== "ledger" && UI_THEMES.includes(thW) ? ' data-theme="' + thW + '"' : "";
+          const thW = normalizeTheme(readFileConfig(deps.home).ui?.theme);
+          const themeAttrW = ' data-theme="' + thW + '"';
           const page = WELCOME
             .replace("<html lang='zh-CN'>", "<html lang='zh-CN'" + themeAttrW + ">")
             .split("{{AGENT}}").join(nm)
@@ -458,8 +459,8 @@ export function createWebServer(deps: WebDeps) {
             : bootMod.bootOverlay(splash);
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         // 主题在服务端就写进 <html>：否则首屏会是默认主题，闪一下再变（2026-11-06）
-        const th = readFileConfig(deps.home).ui?.theme ?? "carbon";
-        const themeAttr = th !== "ledger" && UI_THEMES.includes(th) ? ' data-theme="' + th + '"' : "";
+        const th = normalizeTheme(readFileConfig(deps.home).ui?.theme);
+        const themeAttr = ' data-theme="' + th + '"';
         // 外壳同理：classic 是「收边」态，首屏不带属性就是三栏；配了 classic 要首屏就收，别闪一下三栏
         const shellAttr = readFileConfig(deps.home).ui?.shell === "classic" ? ' data-shell="classic"' : "";
         const agentName = normalizeAgentName(readFileConfig(deps.home).agent?.name);
@@ -1096,6 +1097,7 @@ export function createWebServer(deps: WebDeps) {
         // 只算一次：自动切档与 P15 用的是同一个事实，算两次迟早会不一致。
         let localOnlyTurn = false;
         try { localOnlyTurn = deps.cloudReady ? !deps.cloudReady() : false; } catch { localOnlyTurn = false; }
+        const outbound = localOnlyTurn ? "local" as const : "cloud" as const;
         // 模式：chat（默认，靠记忆召回） / work（带最近几轮历史 + 更宽的预算）
         // 自动切档（2026-11-07）：config.mode = auto 时按这句话判；手动设了就用手动值
         const modePick = (() => {
@@ -1140,7 +1142,8 @@ export function createWebServer(deps: WebDeps) {
         })();
 
         // 只取**还没过期**的契约：已了结的承诺不该每轮继续喂给模型（否则它会反复提）
-        const contracts = openContracts(deps.db, now()).map((r) => r.text);
+        // 云端只收 shareable/trusted；local_only 契约仍可给本地模型自传引用。
+        const contracts = filterOutbound(openContracts(deps.db, now(), 50), outbound).slice(0, 15).map((r) => r.text);
         const last = messages(deps.db, deps.inboxDir).slice(0, -1).pop();
         const pending = deps.pendingOutage ?? null;
         deps.pendingOutage = null;                     // 只报告一次（18 §2.3）
@@ -1174,11 +1177,11 @@ export function createWebServer(deps: WebDeps) {
         let interpLines: string[] = [];
         try {
           const ag = await import("../agenda.ts");
-          agendaLines = ag.agendaForBrief(deps.home, 2);
+          agendaLines = ag.agendaForBrief(deps.home, 2, { db: deps.db, outbound });
         } catch { /* 没有就算了 */ }
         try {
           const ip = await import("../interpret.ts");
-          interpLines = ip.interpretationsForBrief(deps.db, 2);
+          interpLines = ip.interpretationsForBrief(deps.db, 2, { outbound });
         } catch { /* 没有就算了 */ }
         // 技能索引：只放「名字（一句描述）」，正文让模型自己 skill.read 取
         let skillIdx: string | null = null;
@@ -1207,7 +1210,7 @@ export function createWebServer(deps: WebDeps) {
         let sights: string[] = [];
         try {
           const { recentSights } = await import("../perception.ts");
-          sights = recentSights(deps.db, now());
+          sights = recentSights(deps.db, now(), 3, { outbound });
         } catch { /* 感知表读不到不影响对话 */ }
 
         // 2026-11-16 用户要求：工作上下文不设总预算；聊天默认 2600，可在设置里关掉。
@@ -1323,7 +1326,7 @@ export function createWebServer(deps: WebDeps) {
           // getChat 必须在 try 里面：routerFrom 会对空 model 报 E_CONFIG，
           // 而它以前在 try 外面 —— 一抛就穿透到外层 catch，SSE 已经开始，
           // 于是 json(500) 抛 ERR_HTTP_HEADERS_SENT，整个面板进程被打死。
-          const chat = deps.getChat && deps.tools ? deps.getChat() : null;
+          const chat = deps.getChat && deps.tools ? deps.getChat(mode) : null;
           if (chat) {
             // 6 步做不完「读文件→改→跑测试→看结果」；super 开着时再宽一点
             let supOn = false;

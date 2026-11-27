@@ -6,12 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/db.ts";
 import { remember } from "../src/store.ts";
+import { writeInterpretation } from "../src/interpret.ts";
+import { addItem } from "../src/agenda.ts";
 import { createWebServer, looksMojibake, writeGuarded } from "../src/web/server.ts";
 import { execute } from "../src/execute.ts";
 import { ingestFile } from "../src/ingest.ts";
 import { loadPolicy } from "../src/policy.ts";
 import { NOTEBOOK, NB_JS } from "../src/web/notebook.ts";
-import { UI_THEMES } from "../src/configfile.ts";
+import { UI_THEMES, writeFileConfig } from "../src/configfile.ts";
 import { groupTimeline, gapLabel } from "../src/web/timeline.ts";
 import { expenseLine } from "../src/web/state.ts";
 import type { AddressInfo } from "node:net";
@@ -93,9 +95,8 @@ test("GET / 分流：没配完给引导页；配完了给记录本（2026-11-05 
     const html = await (await fetch(`${base}/?skip=1`)).text();
     assert.ok(html.includes("<title>鲸鲸 · 记录本</title>"), "跳过引导时给记录本");
     assert.ok(html.includes('id="nb-log"'), "记录本要有正文区");
-    assert.ok(html.includes("--void:#0b0e0b"), "底色不变");
-    // 强调色按 Hermes 统一（2026-11-06）：两套主题同一个青
-    assert.ok(html.includes("--cyan:#0f7c74"), "青色（Hermes）不变");
+    assert.ok(html.includes("--void:#0d1714"), "Night Garden 外壳底色");
+    assert.ok(html.includes("--cyan:#7de2d1"), "Night Garden 生物荧光青");
     assert.ok(!html.includes('id="composer"'), "经典面板不该再出现");
 
     // 旧路由撤掉：/classic 不存在了
@@ -124,6 +125,67 @@ test("POST /api/say：SSE 流式返回，并把两条事件写进 inbox", async 
     assert.equal(tl.filter((b) => b.role === "user").length, 1);
     void dir;
   } finally { srv.close(); }
+});
+
+test("POST /api/say 云载荷统一剔除 P6/P12/P13/P21 的 local_only 内容", async () => {
+  const dir = tmp();
+  const d = openDb(join(dir, "m.db"));
+  const now = new Date("2026-11-24T12:00:00Z");
+  const localContract = remember(d.db, { layer: "contract", kind: "boundary", text: "LOCAL_CONTRACT_SECRET", sensitivity: "local_only", now });
+  remember(d.db, { layer: "contract", kind: "boundary", text: "PUBLIC_CONTRACT", sensitivity: "shareable", now });
+  const basis = remember(d.db, { layer: "narrative", kind: "episode", text: "她喜欢安静", sensitivity: "shareable", now });
+  writeInterpretation(d.db, { text: "LOCAL_INTERPRETATION_SECRET", basis: [basis] }, now);
+  addItem(dir, { text: "LOCAL_AGENDA_SECRET", why: "本地待办", from: `mem:${localContract}` }, now);
+  addItem(dir, { text: "PUBLIC_AGENDA", why: "公开待办", from: `mem:${basis}` }, now);
+  const ts = now.toISOString();
+  const obs = d.db.prepare(
+    `INSERT INTO observations(ts,source,summary,evidence,salience,reason,token_cost,dedupe_key,created_at,sensitivity,taint)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+  );
+  obs.run(ts, "local.schedule", "LOCAL_SIGHT_SECRET", "memories#1", "notable", "本地", 0, "web-test:local", ts, "local_only", "trusted");
+  obs.run(ts, "web.read", "PUBLIC_SIGHT", "https://example.com", "notable", "公开", 0, "web-test:public", ts, "shareable", "external");
+  let captured = "";
+  const srv = createWebServer({
+    db: d.db, inboxDir: join(dir, "inbox"), home: dir,
+    getTransport: () => { throw new Error("测试不该真调模型"); },
+    getEmbedder: () => null,
+    getConfig: () => ({ ollama: "http://127.0.0.1:11434", roles: { express: { provider: "deepseek", model: "deepseek-chat" } } }),
+    cloudReady: () => true,
+    now: () => now,
+    reply: async function* (brief) { captured = brief; yield "在。"; },
+  });
+  const base = `http://127.0.0.1:${await listenSafe(srv)}`;
+  try {
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "在吗" }) })).text();
+    for (const secret of ["LOCAL_CONTRACT_SECRET", "LOCAL_AGENDA_SECRET", "LOCAL_INTERPRETATION_SECRET", "LOCAL_SIGHT_SECRET"]) {
+      assert.ok(!captured.includes(secret), `${secret} 泄漏进云载荷`);
+    }
+    for (const pub of ["PUBLIC_CONTRACT", "PUBLIC_AGENDA", "PUBLIC_SIGHT"]) assert.ok(captured.includes(pub), `${pub} 应保留`);
+  } finally { srv.close(); d.db.close(); }
+});
+
+test("auto 模式：server 把每轮实际档位传给 getChat", async () => {
+  const dir = tmp();
+  const d = openDb(join(dir, "m.db"));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ mode: "auto" }));
+  let seenMode: string | undefined;
+  const srv = createWebServer({
+    db: d.db, inboxDir: join(dir, "inbox"), home: dir,
+    getTransport: () => { throw new Error("测试不该真调模型"); },
+    getEmbedder: () => null,
+    getConfig: () => ({ ollama: "http://127.0.0.1:11434", roles: { express: { provider: "deepseek", model: "deepseek-chat" } } }),
+    cloudReady: () => true,
+    tools: { schema: () => [], run: async () => ({ ok: true, output: "", tier: "T0" }) } as never,
+    getChat: (mode) => {
+      seenMode = mode;
+      return async function* () { yield { type: "delta" as const, text: "在。" }; yield { type: "done" as const, finish: "stop" }; };
+    },
+  });
+  const base = `http://127.0.0.1:${await listenSafe(srv)}`;
+  try {
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
+    assert.equal(seenMode, "work");
+  } finally { srv.close(); d.db.close(); }
 });
 
 test("档位随轮落库：agent_reply 带 mode，timeline 透传（工作/聊天分流呈现的地基）", async () => {
@@ -1016,15 +1078,15 @@ test("抽到 routes/config.ts 与 routes/setup.ts 的端点仍能真实响应（
     }
     // 写操作：writeGuarded / readBody 是通过 ctx 传进新模块的，必须仍然生效。
     const H = { "x-jj": "1", "content-type": "application/json" };
-    const put = await fetch(`${base}/api/ui`, { method: "PUT", headers: H, body: JSON.stringify({ theme: "hermes" }) });
+    const put = await fetch(`${base}/api/ui`, { method: "PUT", headers: H, body: JSON.stringify({ theme: "night" }) });
     assert.equal(put.status, 200, await put.text());
     const ui = await (await fetch(`${base}/api/ui`)).json() as { theme?: string };
-    assert.equal(ui.theme, "hermes", "PUT 要真的写进配置，不是只回 200");
+    assert.equal(ui.theme, "night", "PUT 要真的写进配置，不是只回 200");
     const setup = await fetch(`${base}/api/setup`, { method: "POST", headers: H, body: JSON.stringify({ action: "start" }) });
     assert.equal(setup.status, 200, await setup.text());
     // 少了自定义头必须被挡：守卫不能因为抽走路由就绕过。
     const noCsrf = await fetch(`${base}/api/ui`, {
-      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ theme: "ledger" }),
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ theme: "neon" }),
     });
     assert.equal(noCsrf.status, 403, "跨站写必须仍被 writeGuarded 拦住");
   } finally { srv.close(); }
@@ -1432,7 +1494,7 @@ test("记忆视图：关于你 / 全部 / 断片 分流，summary 报三个数�
   }
 });
 
-test("主题：四档都能读能写，首屏就带上 data-theme（2026-11-06 / 11-17 加 mainstream 两档）", async () => {
+test("主题：Night Garden 是唯一可选主题，旧四档配置自动回退 night", async () => {
   const dir = tmp();
   const d = openDb(join(dir, "m.db"));
   const srv = createWebServer({
@@ -1444,25 +1506,31 @@ test("主题：四档都能读能写，首屏就带上 data-theme（2026-11-06 /
   try {
     const h = { "content-type": "application/json", "x-jj": "1" };
     const a = await (await fetch(`${base}/api/ui`)).json() as { theme?: string };
-    assert.equal(a.theme, "carbon", "默认是 carbon（2026-11-17 用户改定）");
+    assert.equal(a.theme, "night", "默认是 Night Garden");
     // 只查 <html> 开标签：样式表里本来就有 [data-theme=…] 选择器，整页 includes 会假阳性
     const tagOf = (s: string) => (s.match(/<html[^>]*>/) || [""])[0];
     const first = await (await fetch(`${base}/?skip=1`)).text();
-    assert.ok(tagOf(first).includes('data-theme="carbon"'), "默认主题首屏就要带上，不能闪一下 ledger");
+    assert.ok(tagOf(first).includes('data-theme="night"'), "首屏必须带 Night Garden");
 
-    for (const t of ["hermes", "daylight", "carbon"]) {
-      const put = await fetch(`${base}/api/ui`, { method: "PUT", headers: h, body: JSON.stringify({ theme: t }) });
-      assert.equal(put.status, 200, `${t} 要能写`);
-      const b = await (await fetch(`${base}/api/ui`)).json() as { theme?: string };
-      assert.equal(b.theme, t, "写进去要能读回来");
+    for (const old of ["ledger", "hermes", "daylight", "carbon"]) {
+      writeFileConfig(dir, { ui: { theme: old } });
+      const b = await (await fetch(`${base}/api/ui`)).json() as { theme?: string; raw?: { theme?: string | null } };
+      assert.equal(b.theme, "night", `${old} 旧配置要回退 night`);
+      assert.equal(b.raw?.theme, old, "raw 仍如实保留用户原值，不冒充已迁移");
       const html = await (await fetch(`${base}/?skip=1`)).text();
-      assert.ok(tagOf(html).includes(`data-theme="${t}"`), "首屏就要带上，否则会闪一下默认主题");
+      assert.ok(tagOf(html).includes('data-theme="night"'), "主界面首屏回退 night");
+      const welcome = await (await fetch(`${base}/welcome`)).text();
+      assert.ok(tagOf(welcome).includes('data-theme="night"'), "欢迎页首屏也回退 night");
+      const put = await fetch(`${base}/api/ui`, { method: "PUT", headers: h, body: JSON.stringify({ theme: old }) });
+      assert.equal(put.status, 400, `${old} 不再允许作为新选择写入`);
     }
 
+    const good = await fetch(`${base}/api/ui`, { method: "PUT", headers: h, body: JSON.stringify({ theme: "night" }) });
+    assert.equal(good.status, 200);
     const bad = await fetch(`${base}/api/ui`, { method: "PUT", headers: h, body: JSON.stringify({ theme: "neon" }) });
     assert.equal(bad.status, 400, "不认识的主题要拒");
 
-    // 外壳默认三栏（2026-11-17 改回）；classic 首屏就收边，不闪三栏
+    // 外壳默认三栏；classic 首屏就收边，不闪三栏
     const sh0 = await (await fetch(`${base}/api/ui`)).json() as { shell?: string };
     assert.equal(sh0.shell, "notebook", "没写 shell 就是三栏记录本");
     const html0 = await (await fetch(`${base}/?skip=1`)).text();
@@ -1473,11 +1541,11 @@ test("主题：四档都能读能写，首屏就带上 data-theme（2026-11-06 /
     assert.ok(tagOf(html1).includes('data-shell="classic"'), "配了 classic 首屏就要收边");
     await fetch(`${base}/api/ui`, { method: "PUT", headers: h, body: JSON.stringify({ shell: "notebook" }) });
 
-    // 设置页按钮按 JS 侧清单画：两份清单 drift 了就会「有按钮但存不进」或「能存但没按钮」
     const m = NB_JS.match(/var UI_THEMES = \[([^\]]*)\]/);
     assert.ok(m, "notebook.js 里要有 UI_THEMES 清单");
     const jsList = (m[1] ?? "").split(",").map((s) => s.trim().replace(/['"]/g, ""));
     assert.deepEqual(jsList, [...UI_THEMES], "JS 与 TS 的主题清单必须逐字一致");
+    assert.deepEqual([...UI_THEMES], ["night"], "只维护一套主题");
   } finally { srv.close(); }
 });
 

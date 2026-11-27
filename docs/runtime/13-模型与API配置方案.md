@@ -16,6 +16,8 @@
 > **配套硬规则（`19 §0.1` W-A）**：凡是**能看到记忆原文**的角色，`kind` 必须是 `local`。
 > 目前是 `extract` / `salience` / `route` / **`conflict`**（冲突判定）四个。
 > 代码里用 `assertLocalOnly(role, payload)` 守：命中 `local_only` 但角色非 local → 直接抛 `E_PRIVACY`，不降级、不重试。
+>
+> **2026-11-24 隐私审计修正**：`containsMemory` 只是调用方声明，不能单独构成边界。现在所有要出网的简报槽先过 `src/outbound.ts::filterOutbound`：local 全收，cloud 只收 `shareable`，缺标签默认拒绝；P6 契约、P12 惦记、P13 理解、P21 感知经历都已接入。`observations` 升到 schema v14，带 `sensitivity/taint`；本地源默认 `local_only/trusted`，网页源为 `shareable/external`。
 
 ---
 

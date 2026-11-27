@@ -682,6 +682,8 @@ export async function runNightly(deps: NightlyDeps): Promise<NightlyReport> {
         break;
       }
     }
+    // 同一轮只要有一个窗口抽取失败，就不进入写阶段；避免“前窗口已落库、后窗口失败”的半批提交。
+    if (extractFailed) break;
     // 原文核对（2026-11-05）：quote 在转写里找不到的，直接丢 —— 这是只许抄原文的确定性那一半
     {
       const allText = windows.map((w) => w.map((e) => textOf(e)).join(String.fromCharCode(10))).join(String.fromCharCode(10));

@@ -1,5 +1,5 @@
-/** M0 schema（02 §4 + 18 §1 的 outage/审计）。13 起：感知层 observations（design/27 §4） */
-export const SCHEMA_VERSION = 13;
+/** M0 schema（02 §4 + 18 §1 的 outage/审计）。14 起：observations 带出网敏感度与来源标签 */
+export const SCHEMA_VERSION = 14;
 
 export const MIGRATION_001 = `
 PRAGMA journal_mode=WAL;
@@ -167,6 +167,8 @@ CREATE TABLE IF NOT EXISTS observations (
   promoted INTEGER DEFAULT 0,           -- 升格进 memories 后回填行 id；0=未升格
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','decayed')),
   dedupe_key TEXT NOT NULL,             -- 当日去重键：memories#12 / outages#3 / file:xx.md
+  sensitivity TEXT NOT NULL DEFAULT 'local_only',
+  taint TEXT NOT NULL DEFAULT 'trusted',
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_obs_ts ON observations(ts);

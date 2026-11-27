@@ -9,10 +9,13 @@ import { applyEnv, baseConfig, type AppConfig } from "./config.ts";
 
 /**
  * 内置主题清单（唯一真源：/api/ui 校验、config-custom 校验、首屏 data-theme 都读它）。
- * ledger/hermes = 记录本语汇的明暗两版（2026-11-06）；
- * daylight/carbon = 主流风格两档（2026-11-17 用户决定：向主流 AI Agent 软件对齐，新增而非替换）。
+ * 2026-11-25 起只维护 Night Garden；旧配置里的 ledger/hermes/daylight/carbon 读取时回退 night。
  */
-export const UI_THEMES: readonly string[] = ["ledger", "hermes", "daylight", "carbon"];
+export const UI_THEMES: readonly string[] = ["night"];
+export const DEFAULT_THEME = "night";
+export function normalizeTheme(theme: unknown): string {
+  return typeof theme === "string" && UI_THEMES.includes(theme) ? theme : DEFAULT_THEME;
+}
 
 /** 设置页的自定义布局：一组里放哪些节、按什么顺序。用户自己写，代码不预设内容。 */
 export interface CfgGroup {
@@ -73,7 +76,7 @@ export interface FileConfig {
      * 默认 simple —— 2026-11-17 用户改定简易档（2026-11-02 曾明确要完整档，历史决定见 git）。
      */
     splash?: string;
-    /** 主题：ledger（记录本）/ hermes（Hermes 版式）/ daylight（暖白消费级）/ carbon（深灰工具级，**默认**，2026-11-17 用户改定）；清单见 UI_THEMES */
+    /** 主题：只维护 night（夜生花园）；旧四档配置值读取时自动回退 night，清单见 UI_THEMES */
     theme?: string;
     /** 外壳：notebook（三栏记录本，**默认**，2026-11-17 改回）/ classic（单栏专注） */
     shell?: string;
@@ -109,8 +112,9 @@ export interface FileConfig {
   /**
    * 工作模式还是聊天模式（2026-11-03 用户要求）。
    *
-   * chat（默认）：靠「记忆 + 召回」代替历史，简报总预算 **2600 token** —— 日常闲聊、一百轮也不爆预算。
-   * work：带更多轮真实对话（最多 16 条 / 12 行）、**上下文不设总预算**（分项封顶）、
+   * chat（手动聊天）：靠「记忆 + 召回」代替历史，简报总预算 **2600 token** —— 日常闲聊、一百轮也不爆预算。
+   * work（手动工作）：带更多轮真实对话（最多 16 条 / 12 行）、**上下文不设总预算**（分项封顶）、
+   * auto（未配置时默认）：按每句话自己判 chat/work，短句沿用上一轮。
    *       工具步数放宽到 45（super 60）、单轮输出上限仍是 3000。
    * 为什么必须分开：「不随轮数增长」在闲聊里成立，在连续干活时是错的 ——
    * 你连着问三件有依赖的事时，聊天模式会断片（实测她说「我看不到你的界面」）。
@@ -295,7 +299,7 @@ export function resolveConfig(home: string, env: Record<string, string | undefin
 
   const out: AppConfig = {
     ollama: f.ollama ?? "http://127.0.0.1:11434", roles,
-    ...(f.mode === "work" ? { mode: "work" as const } : { mode: "chat" as const }),
+    mode: f.mode === "work" || f.mode === "chat" || f.mode === "auto" ? f.mode : "auto",
     // 预算：以前这一块只写在 FileConfig 里、resolveConfig 不往外带，读的人只能拿到常量 2
     ...(f.budget ? { budget: { ...f.budget } } : {}),
   };

@@ -18,6 +18,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { remember, patchMemoryMeta } from "./store.ts";
 import { linkIfNew, WHY_MAX } from "./links.ts";
+import { filterOutbound, type OutboundMode } from "./outbound.ts";
 
 export interface Interpretation {
   id: number;
@@ -26,6 +27,8 @@ export interface Interpretation {
   confidence: number;
   basis: number[];
   createdAt: string;
+  sensitivity: "local_only" | "shareable";
+  taint: "trusted" | "external";
 }
 
 /** 解释类记忆的 kind（复用 thought，不新增 kind —— 衰减按 thought 走：50 天） */
@@ -40,11 +43,11 @@ const basisOf = (db: DatabaseSync, id: number): number[] => {
 
 export function listInterpretations(db: DatabaseSync, limit = 5): Interpretation[] {
   const rows = db.prepare(
-    `SELECT id, text, subject, confidence, created_at FROM memories
+    `SELECT id, text, subject, confidence, created_at, sensitivity, taint FROM memories
      WHERE status='active' AND kind=? AND superseded_by IS NULL
      ORDER BY created_at DESC LIMIT ?`,
-  ).all(INTERPRET_KIND, limit) as Array<{ id: number; text: string; subject: string | null; confidence: number; created_at: string }>;
-  return rows.map((r) => ({ id: r.id, text: r.text, subject: r.subject, confidence: r.confidence, createdAt: r.created_at, basis: basisOf(db, r.id) }));
+  ).all(INTERPRET_KIND, limit) as Array<{ id: number; text: string; subject: string | null; confidence: number; created_at: string; sensitivity: string; taint: string }>;
+  return rows.map((r) => ({ id: r.id, text: r.text, subject: r.subject, confidence: r.confidence, createdAt: r.created_at, basis: basisOf(db, r.id), sensitivity: r.sensitivity as "local_only" | "shareable", taint: r.taint as "trusted" | "external" }));
 }
 
 /**
@@ -118,9 +121,15 @@ export function writeInterpretation(
   return { ok: true, id, replaced };
 }
 
-/** 给简报：最近 2 条解释，附证据 id（cite 可查） */
-export function interpretationsForBrief(db: DatabaseSync, limit = 2): string[] {
-  return listInterpretations(db, limit).map(
-    (x) => `${x.text}` + (x.basis.length ? `（依据 #${x.basis.join("、#")}）` : ""),
-  );
+/** 给简报：最近 2 条解释，附证据 id（cite 可查）。云端只收 shareable/trusted。 */
+export function interpretationsForBrief(
+  db: DatabaseSync,
+  limit = 2,
+  opts: { outbound?: OutboundMode } = {},
+): string[] {
+  return filterOutbound(listInterpretations(db, Math.max(5, limit * 5)).map((x) => ({
+    text: `${x.text}` + (x.basis.length ? `（依据 #${x.basis.join("、#")}）` : ""),
+    sensitivity: x.sensitivity,
+    taint: x.taint,
+  })), opts.outbound ?? "local").slice(0, limit).map((x) => x.text);
 }

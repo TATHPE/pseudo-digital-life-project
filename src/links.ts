@@ -7,6 +7,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { readMeta } from "./embedindex.ts";
+import { transaction } from "./db.ts";
 
 export interface LinkRow {
   src_id: number;
@@ -91,7 +92,7 @@ export const linkKey = (srcId: number, dstId: number, rel: string): string => `$
  * 拆一根线：作废写止期（历史仍查得到）+ 进黑名单（夜间不再自动接回）+ 留痕。
  * 返回被拆的键。
  */
-export function cutLink(db: DatabaseSync, sel: { src_id: number; dst_id: number; rel: string }, now: Date): string {
+function cutLinkInner(db: DatabaseSync, sel: { src_id: number; dst_id: number; rel: string }, now: Date): string {
   db.prepare("UPDATE memory_links SET valid_to=? WHERE src_id=? AND dst_id=? AND rel=?")
     .run(now.toISOString(), sel.src_id, sel.dst_id, sel.rel);
 
@@ -107,6 +108,11 @@ export function cutLink(db: DatabaseSync, sel: { src_id: number; dst_id: number;
   db.prepare("INSERT INTO events(ts,kind,actor,target,payload,ok) VALUES(?,?,?,?,?,1)")
     .run(now.toISOString(), "link_cut", "user", key, "人拆掉了这根线");
   return key;
+}
+
+/** 拆线：止期、黑名单、审计事件同事务。 */
+export function cutLink(db: DatabaseSync, sel: { src_id: number; dst_id: number; rel: string }, now: Date): string {
+  return transaction(db, () => cutLinkInner(db, sel, now));
 }
 
 export function isBlocked(db: DatabaseSync, key: string): boolean {

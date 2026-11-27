@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, setMeta } from "../src/db.ts";
 import { localDay } from "../src/localday.ts";
-import { runSample, parseVerdicts, recentSights, type Candidate, type Verdict } from "../src/perception.ts";
+import { runSample, parseVerdicts, recentSights, buildJudge, type Candidate, type Verdict } from "../src/perception.ts";
 import { listReceipts } from "../src/notify.ts";
+import { baseConfig } from "../src/config.ts";
 
 // 感知层 P0（design/27，SEAM-09）的三条纪律逐条盯住：
 //  ① 判定失败/缺判定器 → 不入库（宁漏不假）且不推进光标（下场重试）
@@ -72,6 +73,69 @@ test("recentSights：入库 → 对话自传的链路本身（2026-11-23 病史�
   assert.equal(one.length, 1);
 });
 
+test("recentSights：云端只收 shareable，本地经历不外发", () => {
+  const { d } = mk(T0);
+  const ts = T0.toISOString();
+  const ins = d.db.prepare(
+    `INSERT INTO observations(ts,source,summary,evidence,salience,reason,token_cost,dedupe_key,created_at,sensitivity,taint)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+  );
+  ins.run(ts, "local.schedule", "本地日程秘密", "memories#1", "notable", "本地", 0, "audit:local", ts, "local_only", "trusted");
+  ins.run(ts, "web.read", "公开网页见闻", "https://example.com", "notable", "公开", 0, "audit:web", ts, "shareable", "external");
+  assert.equal(recentSights(d.db, T0, 3, { outbound: "local" }).length, 2);
+  const cloud = recentSights(d.db, T0, 3, { outbound: "cloud" });
+  assert.equal(cloud.length, 1);
+  assert.ok(cloud[0]!.includes("公开网页见闻"));
+  assert.ok(!cloud.join("\n").includes("本地日程秘密"));
+});
+
+test("感知判定固定走本地 night：本地日程/文件原文不出网", async () => {
+  const { d } = mk(T0);
+  const seen: Array<{ url: string; body: any }> = [];
+  const payload = JSON.stringify({ message: { content: JSON.stringify([{ idx: 0, verdict: "notable", reason: "本地可见" }]) }, done: true, prompt_eval_count: 1, eval_count: 1 }) + "\n";
+  const judge = buildJudge({
+    db: d.db,
+    roles: {
+      ...baseConfig().roles,
+      night: { kind: "local", provider: "ollama", model: "local-judge", baseUrl: "http://127.0.0.1:11434" },
+      express: { kind: "cloud", provider: "deepseek", model: "cloud-express", baseUrl: "https://api.deepseek.com" },
+    },
+    apiKeys: {},
+    fetchImpl: (async (url: any, init: any) => {
+      seen.push({ url: String(url), body: JSON.parse(init.body) });
+      return new Response(payload, { status: 200, headers: { "content-type": "application/x-ndjson" } });
+    }) as never,
+  });
+  const r = await judge([{ source: "local.schedule", key: "memories#1", summary: "本地私密日程", evidence: "memories#1" }]);
+  assert.equal(r.verdicts[0]?.verdict, "notable");
+  assert.match(seen[0]!.url, /^http:\/\/127\.0\.0\.1:11434\/api\/chat$/);
+  assert.equal(seen[0]!.body.model, "local-judge");
+  assert.ok(!JSON.stringify(seen[0]!.body).includes("cloud-express"));
+});
+
+test("schema v14 迁移：旧 observations 按来源补 sensitivity/taint", () => {
+  const { home, d } = mk(T0);
+  const ts = T0.toISOString();
+  const ins = d.db.prepare(
+    `INSERT INTO observations(ts,source,summary,evidence,salience,reason,token_cost,dedupe_key,created_at,sensitivity,taint)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+  );
+  ins.run(ts, "web.read", "旧网页", "https://example.com", "notable", "旧", 0, "migrate:web", ts, "local_only", "trusted");
+  ins.run(ts, "local.schedule", "旧日程", "memories#1", "notable", "旧", 0, "migrate:local", ts, "local_only", "trusted");
+  d.db.exec("ALTER TABLE observations DROP COLUMN sensitivity; ALTER TABLE observations DROP COLUMN taint;");
+  setMeta(d.db, "schema_version", "13");
+  d.db.close();
+  const upgraded = openDb(join(home, "memory.db"));
+  try {
+    const rows = upgraded.db.prepare("SELECT source,sensitivity,taint FROM observations ORDER BY id").all().map((r) => ({ ...r }));
+    assert.deepEqual(rows, [
+      { source: "web.read", sensitivity: "shareable", taint: "external" },
+      { source: "local.schedule", sensitivity: "local_only", taint: "trusted" },
+    ]);
+    assert.equal(setMeta(upgraded.db, "schema_version", "14"), undefined);
+  } finally { upgraded.db.close(); }
+});
+
 /** observations 表插入的参数化准备（recentSights 测试用） */
 function db0(d: { db: import("node:sqlite").DatabaseSync }) {
   return d.db.prepare(
@@ -97,9 +161,11 @@ test("三源采集 → 她判定 → notable/odd 入库，trivial 不占表", as
   assert.equal(r.stored, 2, "trivial 不入库，只有 notable/odd 落表");
   assert.ok(r.tokenCost > 0, "token 要有账");
 
-  const rows = d.db.prepare(`SELECT source,salience,token_cost,dedupe_key FROM observations ORDER BY id`)
-    .all() as Array<{ source: string; salience: string; token_cost: number }>;
+  const rows = d.db.prepare(`SELECT source,salience,sensitivity,taint,token_cost,dedupe_key FROM observations ORDER BY id`)
+    .all() as Array<{ source: string; salience: string; sensitivity: string; taint: string; token_cost: number }>;
   assert.deepEqual(rows.map((x) => x.salience), ["odd", "notable"]);
+  assert.deepEqual(rows.map((x) => x.sensitivity), ["local_only", "local_only"], "本地源默认不出网");
+  assert.deepEqual(rows.map((x) => x.taint), ["trusted", "trusted"]);
   assert.ok(rows[0]!.token_cost > 0, "token_cost 摊到每条");
   // 回执：kind=perception，落盘
   const rc = listReceipts(home, { limit: 5 });

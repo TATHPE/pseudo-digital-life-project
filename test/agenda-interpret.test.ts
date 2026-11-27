@@ -142,6 +142,25 @@ test("H-b 意义层：进简报时带依据 id（可查）", () => {
   assert.match(brief.text, /【我怎么理解你】/);
 });
 
+test("H-a 惦记：local_only 来源只进本地简报，不进云载荷", () => {
+  const home = H();
+  const d = openDb(join(home, "m.db"));
+  const now = new Date();
+  remember(d.db, { layer: "contract", kind: "promise", text: "本地私密待办", sensitivity: "local_only", now });
+  refreshFromFacts(d.db, home, now);
+  assert.deepEqual(agendaForBrief(home, 2, { db: d.db, outbound: "cloud" }), []);
+  assert.equal(agendaForBrief(home, 2, { db: d.db, outbound: "local" }).length, 1);
+});
+
+test("H-b 意义层：local_only 理解只进本地简报，不进云载荷", () => {
+  const home = H();
+  const d = openDb(join(home, "m.db"));
+  const m = remember(d.db, { layer: "narrative", kind: "episode", text: "她说喜欢下雨天", sensitivity: "shareable" });
+  writeInterpretation(d.db, { text: "她对天气的偏爱和情绪有关", basis: [m] });
+  assert.deepEqual(interpretationsForBrief(d.db, 2, { outbound: "cloud" }), [], "理解默认 local_only，云端必须物理剔除");
+  assert.equal(interpretationsForBrief(d.db, 2, { outbound: "local" }).length, 1, "本地仍可自传引用");
+});
+
 // ── valid_to 在 agenda 里的真实作用（不是恒真条件）──────────────────
 test("H-a 惦记：已了结的承诺不再进待办（valid_to 条件真的在过滤）", () => {
   // ① 基线：没写止期的承诺必须进待办。

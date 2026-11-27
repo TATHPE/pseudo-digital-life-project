@@ -55,14 +55,15 @@ web/routes/       路由按族拆开：config（配置/诊断）、control（面
 web/ui/notebook.js 记录本的界面脚本（真文件：能 node --check、能 import 测试）
 verbs.ts          **唯一**的能力表（tools.ts 只是适配层）
 execute/policy    策略与审计（casbin，deny-overrides）
-store.ts          remember / reinforce / tickDecay / updateMemoryText / patchMemoryMeta / reweightAll
+store.ts          remember / rememberMany / 精确去重仲裁 / reinforce / tickDecay / updateMemoryText / patchMemoryMeta / reweightAll（多步写入同事务）
 decay.ts          纯函数：weight / classify / reconsolidate / w0FromImportance
 weighthistory.ts  权重变更史（E-3b）：只记离散变更；tickDecay 是时间纯函数，故意不记
 permcheck.ts      doctor --perms：逐 verb 真跑授权，回答「这个能力为什么不能用」
 decayparams.ts    参数白名单 + 版本号 + 审计（config.json 的 decay 段）
 retrieve.ts       两阶段检索 + 一跳扩展（expandByLinks）
-recall.ts         P10 装配 + 隐私闸门（shareable 才进简报）
-nightly.ts        闲时整理（游标增量；失败不推进游标；**四条 return 都留痕**）
+recall.ts         P10 装配 + 隐私初筛（shareable 才进简报）
+outbound.ts      出网载荷唯一仲裁：local 全收，cloud 只收 shareable；P6/P12/P13/P21 共用
+nightly.ts        闲时整理（游标增量；同轮抽取失败不写候选；失败不推进游标；**四条 return 都留痕**）
 nightagent.ts     夜间抽取的**只读**工具循环
 surface.ts        浮现时机（4 个 trigger + 每日上限）
 embedindex.ts     索引身份（哪版模型建的向量）
@@ -90,7 +91,7 @@ links.ts          记忆之间的边（why 上限 60：放得下 cos/字面 判�
 proposals.ts      「它想做但需要人点头」的提议卡（写 data/pending，不执行）
 notify.ts         回执通道（送达≠已读；3 天没人读就停用对应常驻指令）
 standing.ts       常驻指令（只收模板、必须指定通知通道、每次触发现开 60 秒窗口）
-perception.ts     感知层 P0（design/27）：S1 本地源采样 → 她的显著性判定 → observations → 回执
+perception.ts     感知层 P0（design/27）：本地 night 判定 → observations（sensitivity/taint）→ 回执
 posture.ts        **永远 full**（2026-11-04 档位 UI 删了）；JJ_PARANOID=1 回到什么都问
 memoryonly.ts     本地模型能碰的工具白名单（只记忆类，执行侧也校验）
 

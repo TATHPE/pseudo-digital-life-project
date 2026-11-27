@@ -39,7 +39,7 @@ test("没有理由 → 不发，并记录这次没发的原因", async () => {
 
 test("理由优先级：到期承诺 > 周年 > 沉默", () => {
   const { db } = fresh();
-  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", now: at(9) });
+  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", sensitivity: "shareable", now: at(9) });
   db.prepare("UPDATE memories SET valid_to=? WHERE kind='promise'").run(at(10).toISOString());
   remember(db, { layer: "narrative", kind: "episode", text: "去年今天开始写鲸鲸", now: new Date(2025, 9, 28, 9) });
   const r = findReason(db, at(10), P);
@@ -47,9 +47,19 @@ test("理由优先级：到期承诺 > 周年 > 沉默", () => {
   assert.match(r.text, /交房租/);
 });
 
+test("local_only / external 记忆不能成为主动开口理由", () => {
+  const { db } = fresh();
+  const local = remember(db, { layer: "contract", kind: "promise", text: "本地私密承诺", sensitivity: "local_only", now: at(9) });
+  db.prepare("UPDATE memories SET valid_to=? WHERE id=?").run(at(10).toISOString(), local);
+  const external = remember(db, { layer: "narrative", kind: "todo", text: "外部网页待办", sensitivity: "shareable", taint: "external", now: at(9) });
+  db.prepare("UPDATE memories SET valid_to=? WHERE id=?").run(at(10).toISOString(), external);
+  const r = findReason(db, at(10), P);
+  assert.equal(r.kind, "none", "本地/外部记忆不能自动进入云端表达链");
+});
+
 test("到期的承诺 → 发出去，并写进 inbox（标记 proactive）", async () => {
   const { db, inbox } = fresh();
-  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", now: at(9) });
+  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", sensitivity: "shareable", now: at(9) });
   db.prepare("UPDATE memories SET valid_to=? WHERE kind='promise'").run(at(9, 30).toISOString());
   const r = await beat({ db, inboxDir: inbox, now: at(10) });
   assert.equal(r.decision.send, true);
@@ -66,7 +76,7 @@ test("单日配额：第 4 次被 cap 拦下", async () => {
     db.prepare(`INSERT INTO intents(ts,decision,reason_kind,reason_text,message) VALUES(?,?,?,?,?)`)
       .run(at(9, i * 5).toISOString(), "send", "explicit", "手工造的", "你好");
   }
-  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", now: at(9) });
+  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", sensitivity: "shareable", now: at(9) });
   db.prepare("UPDATE memories SET valid_to=? WHERE kind='promise'").run(at(9).toISOString());
   const d = decide(db, at(10), P);
   assert.equal(d.send, false);
@@ -76,7 +86,7 @@ test("单日配额：第 4 次被 cap 拦下", async () => {
 
 test("最小间隔：刚说完 10 分钟又想说 → gap 拦下；过了 90 分钟放行", () => {
   const { db } = fresh();
-  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", now: at(8) });
+  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", sensitivity: "shareable", now: at(8) });
   db.prepare("UPDATE memories SET valid_to=? WHERE kind='promise'").run(at(8).toISOString());
   db.prepare(`INSERT INTO intents(ts,decision,reason_kind,reason_text,message) VALUES(?,?,?,?,?)`)
     .run(at(9, 50).toISOString(), "send", "explicit", "刚说过", "在吗");
@@ -86,7 +96,7 @@ test("最小间隔：刚说完 10 分钟又想说 → gap 拦下；过了 90 分
 
 test("静默时段优先于理由：就算承诺到期也不发", () => {
   const { db } = fresh();
-  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", now: at(8) });
+  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", sensitivity: "shareable", now: at(8) });
   db.prepare("UPDATE memories SET valid_to=? WHERE kind='promise'").run(at(8).toISOString());
   assert.equal(decide(db, at(1), P).gate, "quiet");
 });
@@ -114,7 +124,7 @@ test("每日配额按本地 0 点切：凌晨不把昨天算进今天（2026-11-
 
 test("起草失败：理由仍然成立，退回模板发出去，并记录 draftError", async () => {
   const { db, inbox } = fresh();
-  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", now: at(9) });
+  remember(db, { layer: "contract", kind: "promise", text: "提醒他交房租", sensitivity: "shareable", now: at(9) });
   db.prepare("UPDATE memories SET valid_to=? WHERE kind='promise'").run(at(9).toISOString());
   const r = await beat({ db, inboxDir: inbox, now: at(10), draft: async () => { throw new Error("E_MODEL_DOWN"); } });
   assert.equal(r.decision.send, true);

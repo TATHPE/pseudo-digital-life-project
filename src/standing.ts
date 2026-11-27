@@ -10,7 +10,7 @@
  *
  * 另外：`taint=external` 不参与（外部内容不能成为定时任务的触发源）；这条在 judge 里做。
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, openSync, closeSync, writeFileSync, unlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFile } from "./fsx.ts";
 import { templateById, TEMPLATES } from "./shell.ts";
@@ -39,6 +39,8 @@ export interface StandingOrder {
 export const standingDir = (home: string): string => join(home, "standing");
 const ID_RE = /^[a-z][a-z0-9-]{2,30}$/;
 const MAX_TTL_DAYS = 30;
+const LOCK_STALE_MS = 10 * 60_000;
+const lockPath = (home: string, id: string) => join(standingDir(home), `.${id}.lock`);
 const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 
 const pathOf = (home: string, id: string): string => {
@@ -150,6 +152,29 @@ export function isDue(o: StandingOrder, now = new Date()): boolean {
   return used < o.maxPerDay;
 }
 
+/** 跨进程认领：同时到点的两个 tick 只有一个能跑；崩溃遗留 10 分钟后可回收。 */
+function claim(home: string, id: string, now: Date): boolean {
+  const p = lockPath(home, id);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(p, "wx");
+      try { writeFileSync(fd, now.toISOString()); } finally { closeSync(fd); }
+      return true;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - statSync(p).mtimeMs < LOCK_STALE_MS) return false;
+        unlinkSync(p);
+      } catch { return false; }
+    }
+  }
+  return false;
+}
+
+function release(home: string, id: string): void {
+  try { unlinkSync(lockPath(home, id)); } catch { /* 已释放 */ }
+}
+
 export interface RunDeps {
   home: string;
   /** 真正把模板跑起来的函数（CLI 传 execute 的包装，测试可注入） */
@@ -187,24 +212,29 @@ export async function runDue(deps: RunDeps, now = deps.now ?? new Date()): Promi
   for (const o of listStanding(deps.home)) {
     if (blocked.has(o.id)) continue;
     if (!isDue(o, now)) { report.skipped.push({ id: o.id, why: "没到点 / 配额用完 / 已停用 / 已过期" }); continue; }
+    if (!claim(deps.home, o.id, now)) { report.skipped.push({ id: o.id, why: "另一调度进程已认领" }); continue; }
 
-    const r = await deps.run(o);
-    const receipt = pushReceipt(deps.home, {
-      kind: "standing",
-      ok: r.ok,
-      title: `${o.id} ${r.ok ? "跑完了" : "失败了"}：${o.template}`,
-      body: r.output.slice(0, 1500),
-      source: `standing:${o.id}`,
-    }, now);
+    try {
+      const r = await deps.run(o);
+      const receipt = pushReceipt(deps.home, {
+        kind: "standing",
+        ok: r.ok,
+        title: `${o.id} ${r.ok ? "跑完了" : "失败了"}：${o.template}`,
+        body: r.output.slice(0, 1500),
+        source: `standing:${o.id}`,
+      }, now);
 
-    const day = localDay(now);
-    const next: StandingOrder = {
-      ...o,
-      lastDay: day,
-      countToday: (o.lastDay === day ? (o.countToday ?? 0) : 0) + 1,
-    };
-    atomicWriteFile(pathOf(deps.home, o.id), JSON.stringify(next, null, 2));
-    report.ran.push({ id: o.id, ok: r.ok, receipt: receipt.id });
+      const day = localDay(now);
+      const next: StandingOrder = {
+        ...o,
+        lastDay: day,
+        countToday: (o.lastDay === day ? (o.countToday ?? 0) : 0) + 1,
+      };
+      atomicWriteFile(pathOf(deps.home, o.id), JSON.stringify(next, null, 2));
+      report.ran.push({ id: o.id, ok: r.ok, receipt: receipt.id });
+    } finally {
+      release(deps.home, o.id);
+    }
   }
   return report;
 }

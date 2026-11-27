@@ -2,7 +2,7 @@
  * 首次配置引导页（`/welcome`）。
  *
  * 2026-11-19 重做：对齐主流 AI Agent 的 onboarding —— 居中大卡片、八段进度、
- * 大按钮与圆角、人话文案、跟随 daylight/carbon 主题、窄屏可用。
+ * 大按钮与圆角、人话文案；2026-11-25 起只跟随 Night Garden 主题。
  * 视觉全换，**流程与 API 一个没动**：仍走 /api/setup*，仍能暂停/跳过/终止回滚。
  *
  * 保留几个被测试/契约钉住的标识：title 含「第一次见面」、`#dots i` 八段、
@@ -18,22 +18,12 @@ export const WELCOME = [
   "<title>{{AGENT}} · 第一次见面</title><style>",
   "html{background:#050706;}html{min-height:100%}",
   ":root{color-scheme:dark;",
-  "  --void:#1b1c1e;--surface:#232427;--ink:#e8e8e6;--dim:#b0b0ae;--dim2:#8a8a88;",
-  "  --line:rgba(232,232,230,.16);--line-dim:rgba(232,232,230,.08);",
-  "  --accent:#64a4e8;--accent-ink:#101820;--ok:#6fbf6a;--warn:#d0a53f;--err:#e07a72;",
-  "  --tint:rgba(232,232,230,.05);--shadow:0 12px 40px rgba(0,0,0,.3);",
+  "  --void:#0d1714;--surface:#101c18;--ink:#e8eee9;--dim:#9fb0a8;--dim2:#7f958a;",
+  "  --line:rgba(125,226,209,.20);--line-dim:rgba(125,226,209,.09);",
+  "  --accent:#7de2d1;--accent-ink:#102c25;--ok:#79c69a;--warn:#e8b85d;--err:#d4776a;",
+  "  --tint:rgba(125,226,209,.06);--shadow:0 12px 40px rgba(2,10,7,.35);",
   "  --sans:'HarmonyOS Sans SC','PingFang SC','Noto Sans SC','Microsoft YaHei UI',system-ui,sans-serif;",
   "  --mono:ui-monospace,'Cascadia Mono',Consolas,monospace}",
-  "html[data-theme='daylight']{color-scheme:light;background:#f7f6f3;",
-  "  --void:#f7f6f3;--surface:#ffffff;--ink:#202123;--dim:#55575a;--dim2:#83858a;",
-  "  --line:rgba(32,33,35,.16);--line-dim:rgba(32,33,35,.08);",
-  "  --accent:#2f5fd0;--accent-ink:#ffffff;--ok:#2f6b2c;--warn:#8a6d1f;--err:#b33830;",
-  "  --tint:rgba(32,33,35,.04);--shadow:0 12px 36px rgba(32,33,35,.08)}",
-  "html[data-theme='hermes']{color-scheme:light;background:#fbfbf9;",
-  "  --void:#fbfbf9;--surface:#ffffff;--ink:#0a0b0c;--dim:#33393c;--dim2:#5a6165;",
-  "  --line:rgba(23,25,26,.22);--line-dim:rgba(23,25,26,.09);",
-  "  --accent:#0f7c74;--accent-ink:#ffffff;--ok:#3f7a3a;--warn:#8a6d1f;--err:#a8423a;",
-  "  --tint:rgba(23,25,26,.035);--shadow:0 12px 36px rgba(23,25,26,.08)}",
   "*{box-sizing:border-box}[hidden]{display:none!important}",
   "html,body{min-height:100%;margin:0}",
   "body{min-height:100vh}",

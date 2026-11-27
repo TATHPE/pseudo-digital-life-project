@@ -49,6 +49,7 @@ export function findReason(db: DatabaseSync, now: Date, p: Prof, lastEventTs: st
   const promise = db.prepare(
     `SELECT id,text,valid_to FROM memories
      WHERE status='active' AND layer='contract' AND kind='promise' AND valid_to IS NOT NULL
+       AND sensitivity='shareable' AND taint='trusted'
        AND julianday(valid_to) <= julianday(?) ORDER BY julianday(valid_to) ASC LIMIT 1`,
   ).get(now.toISOString()) as { id: number; text: string; valid_to: string } | undefined;
   if (promise) return { kind: "promise_due", text: `到点了：${promise.text}`, memoryRef: promise.id, urgency: 1 };
@@ -57,6 +58,7 @@ export function findReason(db: DatabaseSync, now: Date, p: Prof, lastEventTs: st
   const todo = db.prepare(
     `SELECT id,text,valid_to FROM memories
      WHERE status='active' AND kind='todo' AND (valid_to IS NULL OR julianday(valid_to) <= julianday(?))
+       AND sensitivity='shareable' AND taint='trusted'
      ORDER BY id ASC LIMIT 1`,
   ).get(now.toISOString()) as { id: number; text: string } | undefined;
   if (todo) return { kind: "explicit", text: `你让我记得：${todo.text}`, memoryRef: todo.id, urgency: 0.9 };
@@ -66,6 +68,7 @@ export function findReason(db: DatabaseSync, now: Date, p: Prof, lastEventTs: st
   const anni = db.prepare(
     `SELECT id,text,created_at FROM memories
      WHERE status='active' AND strftime('%m-%d', created_at, 'localtime')=?
+       AND sensitivity='shareable' AND taint='trusted'
      ORDER BY importance DESC LIMIT 1`,
   ).get(mmdd) as { id: number; text: string; created_at: string } | undefined;
   // 排除「今天刚写下的」：SQL 按 localtime 取 mm-dd，这里也得按本地日比，别混 UTC 日期。

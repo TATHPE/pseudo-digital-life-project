@@ -10,9 +10,9 @@
 
 [中文](README.zh-CN.md) · **English**
 
-![Companion mode — ocean (default Carbon theme)](docs/images/companion-ocean-dark.png?v=20261117b)
+![Companion mode — ocean (Night Garden)](docs/images/companion-ocean-dark.png?v=20261124)
 
-> Captured 2026-11-17 from the current build. The companion window is above; the notebook and the light companion are shown below.
+> Captured 2026-11-24 from the Night Garden build using isolated sample data. The companion window is above; the notebook is shown below.
 
 ## What it is
 
@@ -46,11 +46,11 @@ The same memory and persona can live in a lighter window: she stands on your des
 
 ## Today
 
-| Companion · Ocean (Daylight light theme) | Notebook, three columns (default Carbon) |
+| Companion · Ocean (default Night Garden) | Notebook · Chat (default Night Garden) |
 |---|---|
-| ![Companion mode — ocean backdrop (Daylight light theme)](docs/images/companion-ocean.png?v=20261117b) | ![Notebook, three columns](docs/images/workbench.png?v=20261117b) |
+| ![Companion mode — ocean backdrop (Night Garden)](docs/images/companion-ocean-dark.png?v=20261124) | ![Notebook, three columns — chat surface](docs/images/workbench.png?v=20261124) |
 
-Four themes (ledger black-on-white compact / hermes paper-white wide / daylight warm consumer light / carbon friendly tool dark, **carbon is the default when unset**), two shells (three-column notebook / single-column focus, **three columns by default**) and two ways to be with her: a companion window or the full notebook. The boot splash defaults to the simple tier. Switch at runtime; three behavioral signatures survive every theme: no "new chat" button, visible silence gaps, and an "awake + time since last" status line.
+Only **Night Garden** is maintained. Legacy ledger / hermes / daylight / carbon config values automatically fall back to night. Two shells remain (three-column notebook / single-column focus, **three columns by default**). Chat, work and companion are three explicit surfaces; auto / chat / work only controls the response strategy. The boot splash defaults to the simple tier. Switch at runtime; there is no "new chat" button, silence gaps remain visible, and the status line stays "awake + time since last". Screenshots use isolated sample data with the setup banner hidden to show the shell.
 
 ## What it does
 
@@ -150,7 +150,7 @@ After changing the assembly fixtures or the embed model, run `--refresh-embeddin
 - If you skip the setup guide, chat only works when a local chat model is installed: it then falls back to that model, which **cannot use tools** and says so in the top bar. With no local model, the banner keeps telling you to configure one
 - Task orchestration advances one step per tick and stops after two steps without progress; there is no planning tree, no parallelism
 - `memory.db` is plain SQLite; secrets are sealed with DPAPI and do not survive a machine move
-- No **silent** auto-update: new versions are downloaded, SHA-256 verified and installed manually (`/api/version` reports the installed build; see [`docs/ops/26`](docs/ops/26-更新与卸载策略.md)); the Release channel is back as of 2026-11-17 (v0.1.0, public repo); no system integration beyond the tray, single user
+- No **silent** auto-update: new versions are downloaded, SHA-256 verified and installed manually (`/api/version` reports the installed build; see [`docs/ops/26`](docs/ops/26-更新与卸载策略.md)); the repository is public, but Release v0.1.0 and its assets were deleted on 2026-11-17 pending owner testing, so there is currently no downloadable installer; no system integration beyond the tray, single user
 - The installer bundles the Cubism Core and the whale-girl mesh rig: the former follows the Live2D official license (free for personal / small-scale use; commercial distribution needs its own terms), the latter is generated from artwork via RuiC-2D (see `src/web/static/pal/VENDOR.md`); Live2D models you import stay in your data directory and are **never shipped with the installer**
 - P10 still lets 1–2 weakly related memories in: vector candidates have no relevance floor (cos 0.49–0.60 lands next to a true hit at 0.72). A threshold would cut the true hits too; a cross-encoder was evaluated and deliberately dropped on 2026-11-10 (see `docs/ops/24`), so this is an accepted known limit
 ## License

@@ -85,7 +85,10 @@ test("rawPatch / rawView：只认三个命名空间，密钥不出现，内置�
     assert.deepEqual(Object.keys(r.patch).sort(), ["tts", "ui", "vision"]);
     assert.ok(!("secrets" in r.patch) && !("agent" in r.patch));
   }
-  assert.equal(rawPatch({ ui: { theme: "solar" } }).ok, false, "不存在的档位当场拒，别运行时默默回落");
+  assert.equal(rawPatch({ ui: { theme: "night" } }).ok, true, "night 是唯一可写主题");
+  for (const old of ["ledger", "hermes", "daylight", "carbon", "solar"]) {
+    assert.equal(rawPatch({ ui: { theme: old } }).ok, false, `${old} 不再允许作为新配置写入`);
+  }
   assert.equal(rawPatch({}).ok, false);
   assert.deepEqual(Object.keys(rawView({ tts: { backend: "x" } })).sort(), ["tts", "ui", "vision"]);
 });

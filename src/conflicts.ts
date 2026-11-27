@@ -19,6 +19,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { linkIfNew } from "./links.ts";
 import { readMeta } from "./embedindex.ts";
+import { transaction } from "./db.ts";
 
 export interface ResolveInput {
   /** 判为准的那条 */
@@ -54,7 +55,7 @@ function blockContradicts(db: DatabaseSync, a: number, b: number): void {
     .run(BLOCK_KEY, [...set].join(String.fromCharCode(10)));
 }
 
-export function resolveConflict(db: DatabaseSync, input: ResolveInput, now = new Date()): ResolveResult {
+function resolveConflictInner(db: DatabaseSync, input: ResolveInput, now = new Date()): ResolveResult {
   const keepId = Number(input.keepId);
   const dropId = Number(input.dropId);
   if (!Number.isInteger(keepId) || !Number.isInteger(dropId) || keepId <= 0 || dropId <= 0) {
@@ -104,6 +105,11 @@ export function resolveConflict(db: DatabaseSync, input: ResolveInput, now = new
     dropped: dropId,
     note: "后者归档（不删，历史仍查得到），前者抬信心",
   };
+}
+
+/** 人判矛盾：状态、关系边、黑名单、审计事件要么一起落库，要么整体回滚。 */
+export function resolveConflict(db: DatabaseSync, input: ResolveInput, now = new Date()): ResolveResult {
+  return transaction(db, () => resolveConflictInner(db, input, now));
 }
 
 /** 有待人判的矛盾吗：给 CLI / 面板报个数，不让"没人判"这件事静默过去 */
