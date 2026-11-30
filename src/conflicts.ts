@@ -30,7 +30,7 @@ export interface ResolveInput {
   why?: string;
 }
 
-export type ResolveCode = "E_SAME" | "E_NOT_FOUND" | "E_ALREADY" | "E_TAINT_DIRECTION";
+export type ResolveCode = "E_SAME" | "E_NOT_FOUND" | "E_ALREADY" | "E_STALE" | "E_TAINT_DIRECTION";
 
 export interface ResolveResult {
   ok: boolean;
@@ -64,12 +64,13 @@ function resolveConflictInner(db: DatabaseSync, input: ResolveInput, now = new D
   if (keepId === dropId) return { ok: false, code: "E_SAME" };
 
   const rows = db
-    .prepare("SELECT id, taint, status, valid_to FROM memories WHERE id IN (?,?)")
-    .all(keepId, dropId) as Array<{ id: number; taint: string | null; status: string; valid_to: string | null }>;
+    .prepare("SELECT id, taint, status, valid_to, superseded_by FROM memories WHERE id IN (?,?)")
+    .all(keepId, dropId) as Array<{ id: number; taint: string | null; status: string; valid_to: string | null; superseded_by: number | null }>;
   const keep = rows.find((r) => Number(r.id) === keepId);
   const drop = rows.find((r) => Number(r.id) === dropId);
   if (!keep || !drop) return { ok: false, code: "E_NOT_FOUND" };
-  if (drop.status !== "active" || drop.valid_to) return { ok: false, code: "E_ALREADY" };
+  if (keep.status !== "active" || keep.valid_to || keep.superseded_by) return { ok: false, code: "E_STALE" };
+  if (drop.status !== "active" || drop.valid_to || drop.superseded_by) return { ok: false, code: "E_ALREADY" };
 
   // taint 单向：外部来的不能当"更可信"的那条
   if ((keep.taint ?? "trusted") === "external" && (drop.taint ?? "trusted") === "trusted") {
@@ -116,9 +117,13 @@ export function resolveConflict(db: DatabaseSync, input: ResolveInput, now = new
 export function pendingConflicts(db: DatabaseSync, limit = 20): Array<{ src_id: number; dst_id: number; why: string | null }> {
   return db
     .prepare(
-      `SELECT src_id, dst_id, why FROM memory_links
-       WHERE rel='contradicts' AND valid_to IS NULL
-       ORDER BY created_at DESC LIMIT ?`,
+      `SELECT l.src_id, l.dst_id, l.why FROM memory_links l
+       JOIN memories a ON a.id=l.src_id JOIN memories b ON b.id=l.dst_id
+       WHERE l.rel='contradicts' AND l.valid_to IS NULL
+         AND a.status='active' AND b.status='active'
+         AND a.valid_to IS NULL AND b.valid_to IS NULL
+         AND a.superseded_by IS NULL AND b.superseded_by IS NULL
+       ORDER BY l.created_at DESC LIMIT ?`,
     )
     .all(limit) as Array<{ src_id: number; dst_id: number; why: string | null }>;
 }

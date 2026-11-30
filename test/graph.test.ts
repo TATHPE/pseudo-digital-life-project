@@ -72,6 +72,13 @@ test("PPR：种子自己排第一，但不会吃掉全部（与「只返回邻�
   assert.ok(sorted[0]![1] < 1, "但份额必须小于 1，否则等于没扩散");
 });
 
+test("firstHops：万节点链只做一次 BFS，不再逐节点回溯", () => {
+  const g = mkGraph(Array.from({ length: 11_999 }, (_, i) => [i + 1, i + 2]));
+  const hops = firstHops(g, [1]);
+  assert.equal(hops.size, 11_999);
+  assert.equal(hops.get(12_000)!.from, 1);
+});
+
 test("firstHops：返回从种子到每个节点的最短路径第一跳，环不会死循环", () => {
   const g = mkGraph([[1, 2], [2, 3], [3, 1]]); // 三角形环
   const hops = firstHops(g, [1]);

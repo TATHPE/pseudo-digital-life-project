@@ -61,6 +61,8 @@ const decrypted = new Map<string, { at: number; key: string }>();
 export function createStore(dir: string): SecretStore {
   mkdirSync(dir, { recursive: true });
   const file = (p: Provider) => `${dir}/${p}.secret`;
+  // 进程内覆盖优先于壳注入的 JJ_SECRET_*；clear 用 undefined 墓碑立即压住旧环境值。
+  const overrides = new Map<Provider, string | undefined>();
   /**
    * 桌面壳已经把密钥解好放在环境变量里（`JJ_SECRET_DEEPSEEK` 这样的）。
    * 为什么要有这条路：DPAPI 以前靠起 PowerShell 解，父进程是 GUI 时 windowsHide 挡不住那一闪，
@@ -85,8 +87,10 @@ export function createStore(dir: string): SecretStore {
             "[Convert]::ToBase64String($e)", key);
           writeFileSync(file(p), b64 + "\n", { mode: 0o600 });
           decrypted.delete(file(p));
+          overrides.set(p, key);
         },
         get(p) {
+          if (overrides.has(p)) return overrides.get(p);
           // 壳已经把 key 解好了（Rust 侧 DPAPI）—— 直接拿，不起来 PowerShell
           const fromEnv = envKey(p);
           if (fromEnv) return fromEnv;
@@ -106,6 +110,7 @@ export function createStore(dir: string): SecretStore {
         list() { return listKeys(dir, "dpapi"); },
         clear(p) {
           const f = file(p);
+          overrides.set(p, undefined);
           decrypted.delete(f);
           if (!existsSync(f)) return false;
           unlinkSync(f);
@@ -123,8 +128,10 @@ export function createStore(dir: string): SecretStore {
         set(p, key) {
           execFileSync("secret-tool", ["store", "--label", `jingjing:${p}`, "service", "jingjing", "provider", p],
             { input: key + "\n" });
+          overrides.set(p, key);
         },
         get(p) {
+          if (overrides.has(p)) return overrides.get(p);
           const fromEnv = envKey(p);
           if (fromEnv) return fromEnv;
           try {
@@ -133,6 +140,7 @@ export function createStore(dir: string): SecretStore {
         },
         list() { return listKeys(dir, "libsecret"); },
         clear(p) {
+          overrides.set(p, undefined);
           // 两份都要清：keyring 里的条目 + 指纹文件（否则 list 还会显示它）
           let had = false;
           try { execFileSync("secret-tool", ["clear", "service", "jingjing", "provider", p], { stdio: "ignore" }); had = true; } catch { /* 不在 keyring 里 */ }
@@ -150,8 +158,10 @@ export function createStore(dir: string): SecretStore {
       const f = file(p);
       writeFileSync(f, key + "\n", { mode: 0o600 });
       try { chmodSync(f, 0o600); } catch { /* windows */ }
+      overrides.set(p, key);
     },
     get(p) {
+      if (overrides.has(p)) return overrides.get(p);
       const fromEnv = envKey(p);
       if (fromEnv) return fromEnv;
       const f = file(p);
@@ -160,6 +170,7 @@ export function createStore(dir: string): SecretStore {
     list() { return listKeys(dir, "file"); },
     clear(p) {
       const f = file(p);
+      overrides.set(p, undefined);
       if (!existsSync(f)) return false;
       unlinkSync(f);
       return true;

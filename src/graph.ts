@@ -111,29 +111,18 @@ export function firstHops(g: Graph, seeds: readonly number[]): Map<number, Hop> 
   const start = [...new Set(seeds.filter((s) => g.adj.has(s)))];
   const out = new Map<number, Hop>();
   if (!start.length) return out;
-  const prev = new Map<number, { from: number; link: GraphLink }>();
+  const starts = new Set(start);
   const seen = new Set(start);
   const queue = [...start];
-  while (queue.length) {
-    const cur = queue.shift() as number;
+  for (let i = 0; i < queue.length; i++) {
+    const cur = queue[i]!;
     for (const l of g.adj.get(cur) ?? []) {
       if (seen.has(l.to)) continue;
       seen.add(l.to);
-      prev.set(l.to, { from: cur, link: l });
+      const from = starts.has(cur) ? cur : out.get(cur)!.from;
+      out.set(l.to, { from, to: l.to, rel: l.rel, why: l.why });
       queue.push(l.to);
     }
-  }
-  // 回溯：从每个节点往种子方向走，最后一次赋值的 hop 就是第一跳
-  for (const node of prev.keys()) {
-    let cur = node;
-    let hop: Hop | null = null;
-    for (;;) {
-      const p = prev.get(cur);
-      if (!p) break;
-      hop = { from: p.from, to: cur, rel: p.link.rel, why: p.link.why };
-      cur = p.from;
-    }
-    if (hop) out.set(node, hop);
   }
   return out;
 }

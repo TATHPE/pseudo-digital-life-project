@@ -117,9 +117,13 @@ export function rememberMany(db: DatabaseSync, items: readonly NewMemory[]): num
 /** 模型/工具写入前的精确去重仲裁：同一正文已有 active 条目就沿用旧 id。 */
 export function rememberWithArbitration(db: DatabaseSync, m: NewMemory): { id: number; duplicate: boolean } {
   return transaction(db, () => {
-    const old = db.prepare("SELECT id FROM memories WHERE status='active' AND text=? ORDER BY id ASC LIMIT 1")
-      .get(m.text) as { id: number } | undefined;
-    if (old) return { id: Number(old.id), duplicate: true };
+    const old = db.prepare(
+      "SELECT id,layer,kind,sensitivity,taint FROM memories WHERE status='active' AND text=? AND valid_to IS NULL AND superseded_by IS NULL ORDER BY id ASC LIMIT 1",
+    ).get(m.text) as { id: number; layer: string; kind: string; sensitivity: string; taint: string } | undefined;
+    if (old && old.layer === m.layer && old.kind === m.kind &&
+        old.sensitivity === (m.sensitivity ?? "local_only") && old.taint === (m.taint ?? "trusted")) {
+      return { id: Number(old.id), duplicate: true };
+    }
     return { id: rememberInner(db, m), duplicate: false };
   });
 }

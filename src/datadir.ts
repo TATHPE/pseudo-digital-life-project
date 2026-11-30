@@ -11,6 +11,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
 
 export const PRODUCT_DIR = "Pseudo Digital Life Project";
 
@@ -50,15 +51,46 @@ export function writeRoot(root: string): void {
   writeFileSync(f, JSON.stringify({ dataRoot: root }, null, 2));
 }
 
+const SQLITE_FILES = new Set(["memory.db", "memory.db-wal", "memory.db-shm"]);
+
 function countFiles(dir: string): number {
   let n = 0;
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    const st = statSync(p);
-    if (st.isDirectory()) n += countFiles(p);
+    if (statSync(p).isDirectory()) n += countFiles(p);
     else n++;
   }
   return n;
+}
+
+/** 运行中数据的一致性快照：SQLite 用在线备份，其余文件原样复制。 */
+export async function backupData(src: string, dst: string): Promise<number> {
+  mkdirSync(dst, { recursive: true });
+  const dbFile = join(src, "memory.db");
+  if (existsSync(dbFile)) {
+    const source = new DatabaseSync(dbFile, { readOnly: true });
+    try {
+      await backup(source, join(dst, "memory.db"));
+    } finally {
+      source.close();
+    }
+    const target = join(dst, "memory.db");
+    const check = new DatabaseSync(target);
+    try {
+      check.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      const r = check.prepare("PRAGMA quick_check").get() as { quick_check?: string };
+      if (r.quick_check !== "ok") throw new Error("E_BACKUP_CHECK: " + String(r.quick_check));
+    } finally {
+      check.close();
+    }
+    rmSync(target + "-wal", { force: true });
+    rmSync(target + "-shm", { force: true });
+  }
+  for (const name of readdirSync(src)) {
+    if (SQLITE_FILES.has(name)) continue;
+    cpSync(join(src, name), join(dst, name), { recursive: true, errorOnExist: true, force: false });
+  }
+  return countFiles(dst);
 }
 
 export interface MoveReport {
@@ -70,25 +102,20 @@ export interface MoveReport {
 }
 
 /**
- * 把 `<oldRoot>/data` 复制到 `<newRoot>/data`。
- * 不删旧的（用户后悔还能回去），只做"复制 + 校验文件数"。
+ * 把 `<oldRoot>/data` 一致性备份到 `<newRoot>/data`。
+ * 不删旧的（用户后悔还能回去）；SQLite 用在线备份，避免复制运行中的 WAL。
  */
-export function moveData(oldHome: string, newRoot: string): MoveReport {
+export async function moveData(oldHome: string, newRoot: string): Promise<MoveReport> {
   const src = oldHome;
   const dst = join(newRoot, "data");
   if (!existsSync(src)) return { ok: true, from: src, to: dst, files: 0 };
   if (resolve(src) === resolve(dst)) return { ok: true, from: src, to: dst, files: 0 };
-  if (existsSync(dst)) {
-    const has = readdirSync(dst).length;
-    if (has > 0) return { ok: false, from: src, to: dst, files: 0, why: "E_DEST_NOT_EMPTY: 目标已经有数据了，先清空或换个目录" };
+  if (existsSync(dst) && readdirSync(dst).length > 0) {
+    return { ok: false, from: src, to: dst, files: 0, why: "E_DEST_NOT_EMPTY: 目标已经有数据了，先清空或换个目录" };
   }
   try {
-    mkdirSync(newRoot, { recursive: true });
-    cpSync(src, dst, { recursive: true, errorOnExist: false, force: false });
-    const a = countFiles(src);
-    const b = countFiles(dst);
-    if (a > b) return { ok: false, from: src, to: dst, files: b, why: `E_COPY_SHORT: 只复制了 ${b}/${a} 个文件` };
-    return { ok: true, from: src, to: dst, files: b };
+    const files = await backupData(src, dst);
+    return { ok: true, from: src, to: dst, files };
   } catch (e) {
     return { ok: false, from: src, to: dst, files: 0, why: String((e as Error).message).slice(0, 200) };
   }

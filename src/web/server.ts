@@ -136,8 +136,8 @@ interface MsgEx extends Msg {
   mode?: "chat" | "work";
 }
 
-function messages(db: DatabaseSync, inboxDir: string): MsgEx[] {
-  const { events } = readEvents(inboxDir);
+function messages(db: DatabaseSync, inboxDir: string, opts: { limit?: number; before?: string } = {}): MsgEx[] {
+  const { events } = readEvents(inboxDir, opts);
   return events
     .filter((e) => e.kind === "utterance" || e.kind === "agent_reply")
     .map((e) => {
@@ -461,11 +461,10 @@ export function createWebServer(deps: WebDeps) {
         // 主题在服务端就写进 <html>：否则首屏会是默认主题，闪一下再变（2026-11-06）
         const th = normalizeTheme(readFileConfig(deps.home).ui?.theme);
         const themeAttr = ' data-theme="' + th + '"';
-        // 外壳同理：classic 是「收边」态，首屏不带属性就是三栏；配了 classic 要首屏就收，别闪一下三栏
-        const shellAttr = readFileConfig(deps.home).ui?.shell === "classic" ? ' data-shell="classic"' : "";
+        // 外壳只保留三栏；旧 classic 配置由 /api/ui 归一化为 notebook，首屏不再输出 data-shell。
         const agentName = normalizeAgentName(readFileConfig(deps.home).agent?.name);
         const page = NOTEBOOK
-          .replace('<html lang="zh-CN">', '<html lang="zh-CN"' + themeAttr + shellAttr + '>')
+          .replace('<html lang="zh-CN">', '<html lang="zh-CN"' + themeAttr + '>')
           .split("{{AGENT}}").join(agentName)
           .split("<!--BOOT-->").join(bootHtml);
         res.end(req.method === "HEAD" ? undefined : page);
@@ -1003,7 +1002,7 @@ export function createWebServer(deps: WebDeps) {
       }
 
       if (req.method === "GET" && url.pathname === "/api/state") {
-        const msgs = messages(deps.db, deps.inboxDir);
+        const msgs = messages(deps.db, deps.inboxDir, { limit: 1 });
         const last = msgs.length ? msgs[msgs.length - 1]! : null;
         const gapDays = last ? (now().getTime() - new Date(last.ts).getTime()) / 86400000 : null;
         const mem = deps.db.prepare("SELECT stage, count(*) c FROM memories WHERE status='active' GROUP BY stage").all() as Array<{ stage: string; c: number }>;
@@ -1024,7 +1023,10 @@ export function createWebServer(deps: WebDeps) {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/timeline") {
-        const raw = messages(deps.db, deps.inboxDir);
+        const raw = messages(deps.db, deps.inboxDir, {
+          limit: intParam(url, "limit", 200, 1, 500),
+          before: url.searchParams.get("before") || undefined,
+        });
         const blocks = groupTimeline(raw as Msg[]);
         // 按位配对（2026-11-19 修）：groupTimeline 按 timelineOrder 排序后逐条产块，
         // 第 n 个 msg 块就是排序后第 n 条消息 —— 走位次拿载荷，不再按 ts+role 反查。
@@ -1059,6 +1061,12 @@ export function createWebServer(deps: WebDeps) {
       if (await handleSetup({ req, res, url, deps, now, json, readBody, writeGuarded, secrets })) return;
       if (await handleControl({ req, res, url, deps, now, json, readBody, writeGuarded, lastMode })) return;
       if (req.method === "POST" && url.pathname === "/api/say") {
+        const g = writeGuarded(req);
+        if (!g.ok) { json(res, 403, { error: g.reason }); return; }
+        if (!String(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) {
+          json(res, 415, { error: "E_CONTENT_TYPE", why: "需要 application/json" });
+          return;
+        }
         const body = await readJson(req) as { text?: string };
         const text = (body.text ?? "").trim();
         if (!text) { json(res, 400, { error: "E_EMPTY" }); return; }
@@ -1112,8 +1120,7 @@ export function createWebServer(deps: WebDeps) {
         // 两档都带历史（2026-11-06）。以前只有工作模式带，聊天模式连「刚才那条」都接不住，
         // 那不叫聊天。差别只在长度：聊天近而短（8 条 / 220 字），工作远而长（16 条 / 600 字）。
         // 不含工具轨迹 —— 跨轮的 tool 消息在协议上不合法，细节已经在右栏里。
-        const history = messages(deps.db, deps.inboxDir)
-          .slice(-(mode === "work" ? 16 : 8))
+        const history = messages(deps.db, deps.inboxDir, { limit: mode === "work" ? 16 : 8 })
           .map((m) => ({
             role: (m.role === "user" ? "user" : "agent") as "user" | "agent",
             text: String(m.text ?? "").slice(0, mode === "work" ? 600 : 220),
@@ -1144,7 +1151,7 @@ export function createWebServer(deps: WebDeps) {
         // 只取**还没过期**的契约：已了结的承诺不该每轮继续喂给模型（否则它会反复提）
         // 云端只收 shareable/trusted；local_only 契约仍可给本地模型自传引用。
         const contracts = filterOutbound(openContracts(deps.db, now(), 50), outbound).slice(0, 15).map((r) => r.text);
-        const last = messages(deps.db, deps.inboxDir).slice(0, -1).pop();
+        const last = messages(deps.db, deps.inboxDir, { limit: 2 }).slice(0, -1).pop();
         const pending = deps.pendingOutage ?? null;
         deps.pendingOutage = null;                     // 只报告一次（18 §2.3）
         // ── 浮现时机（J-4）：不是"每轮都查"，是"挑时机"──────────
@@ -1158,13 +1165,14 @@ export function createWebServer(deps: WebDeps) {
           if (dec.ok) {
             const pick = pickSurface(deps.db, now());
             if (pick) {
-              const row = deps.db.prepare("SELECT sensitivity, taint, layer, kind FROM memories WHERE id=?")
-                .get(pick.id) as { sensitivity?: string; taint?: string; layer: string; kind: string } | undefined;
+              const row = deps.db.prepare("SELECT sensitivity, taint, layer, kind, erase_stage FROM memories WHERE id=?")
+                .get(pick.id) as { sensitivity?: string; taint?: string; layer: string; kind: string; erase_stage?: number } | undefined;
               if (row && row.sensitivity === "shareable" && (row.taint ?? "trusted") === "trusted") {
                 recalled.push({
                   id: `mem:${pick.id}`, layer: row.layer === "contract" ? "contract" : "narrative", kind: row.kind,
                   stage: "dormant", weight: 0.5, text: pick.text, sensitivity: "shareable", source: "memory",
                   ...(pick.quote ? { quote: pick.quote } : {}),
+                  ...(row.erase_stage ? { eraseStage: Number(row.erase_stage) } : {}),
                   viaLink: { from: pick.from, why: pick.why },
                 } as MemoryLine);
                 noteSurfaced(deps.db, now(), pick);
@@ -1336,7 +1344,11 @@ export function createWebServer(deps: WebDeps) {
             // 真要防的只有两件事：无限循环和无限花钱 —— 所以保留上限、但放宽，并允许 env 覆盖。
             const envSteps = Number(process.env.JJ_MAX_STEPS ?? 0);
             const steps = envSteps > 0 ? Math.min(120, envSteps) : (mode === "work" ? (supOn ? 60 : 45) : (supOn ? 30 : 24));
-            const agent = runAgent({ chat, tools: deps.tools!, maxSteps: steps, noTools: localOnlyTurn }, brief.text, text);
+            const agent = runAgent({
+              chat, tools: deps.tools!, maxSteps: steps, noTools: localOnlyTurn,
+              // 云端模型不能直读 home 私密文件；schema 与执行侧同时禁用 fs.*。
+              allowTool: localOnlyTurn ? undefined : (name) => !/^fs[._]/.test(name),
+            }, brief.text, text);
             for await (const ev of agent) {
               if (aborted) break;
               if (ev.type === "delta") {

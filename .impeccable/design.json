@@ -67,17 +67,9 @@
       "name": "Active Surface Tab",
       "kind": "nav",
       "refersTo": "surface-tab-active",
-      "description": "Selected chat/work/companion surface; cyan marks the live surface.",
+      "description": "Selected chat/work/companion surface; chat/work also set response strategy, companion only changes surface.",
       "html": "<div role=\"tablist\" aria-label=\"相处表面\"><button class=\"ds-tab\" role=\"tab\" aria-selected=\"true\">聊天</button><button class=\"ds-tab\" role=\"tab\" aria-selected=\"false\" tabindex=\"-1\">工作</button></div>",
       "css": ".ds-tab{appearance:none;border:0;background:transparent;color:#9fb0a8;border-radius:8px;padding:9px 15px;font:600 11px/1.4 system-ui,sans-serif;cursor:pointer}.ds-tab[aria-selected=true]{background:#7de2d1;color:#102c25}.ds-tab:hover{color:#e8eee9}.ds-tab:focus-visible{outline:2px solid #7de2d1;outline-offset:2px}"
-    },
-    {
-      "name": "Strategy Chip",
-      "kind": "chip",
-      "refersTo": "mode-chip",
-      "description": "Amber response-strategy badge, separate from the three surfaces.",
-      "html": "<span class=\"ds-chip\">自动 · 聊天</span>",
-      "css": ".ds-chip{display:inline-flex;align-items:center;background:#e8b85d;color:#241d0d;border:1px solid #e8b85d;border-radius:999px;padding:5px 9px;font:400 10px/1.55 ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}"
     },
     {
       "name": "Message Card",

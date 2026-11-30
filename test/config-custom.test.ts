@@ -86,6 +86,8 @@ test("rawPatch / rawView：只认三个命名空间，密钥不出现，内置�
     assert.ok(!("secrets" in r.patch) && !("agent" in r.patch));
   }
   assert.equal(rawPatch({ ui: { theme: "night" } }).ok, true, "night 是唯一可写主题");
+  assert.equal(rawPatch({ ui: { shell: "notebook" } }).ok, true, "notebook 是唯一可写外壳");
+  assert.equal(rawPatch({ ui: { shell: "classic" } }).ok, false, "classic 不再允许作为新配置写入");
   for (const old of ["ledger", "hermes", "daylight", "carbon", "solar"]) {
     assert.equal(rawPatch({ ui: { theme: old } }).ok, false, `${old} 不再允许作为新配置写入`);
   }

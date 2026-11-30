@@ -87,12 +87,9 @@
     document.documentElement.setAttribute('data-theme', UI_THEMES.indexOf(name) >= 0 ? name : 'night');
     syncNavInert();
   }
-  // 外壳（2026-11-14）：ui.shell 以前只存不用。现在真的有第二种形态：
-  // notebook = 三栏记录本；classic = 单栏专注（收左索引与右切口签，≡ 唤回导航）。
-  function applyShell(name){
-    var h = document.documentElement;
-    if (name === 'classic') h.setAttribute('data-shell', 'classic');
-    else h.removeAttribute('data-shell');
+  // 外壳只保留三栏记录本；旧 classic 配置由服务端归一化为 notebook。
+  function applyShell(){
+    document.documentElement.removeAttribute('data-shell');
   }
   function syncNavInert(){
     var nav = $('nb-index'), nb = document.querySelector('.nb');
@@ -114,7 +111,7 @@
       applyShell((j && j.shell) || 'notebook');
     }).catch(function(){});
   }
-  // ≡ 唤回的导航是浮层：Esc 或点空白就收（避免 classic 下把人困在内容页）
+  // 窄屏唤回的导航是浮层：Esc 或点空白就收。
   (function(){
     var b = document.getElementById('nb-navtoggle');
     if (b) b.onclick = function(e){
@@ -138,34 +135,13 @@
   })();
 
   // ── 顶栏与左栏 ────────────────────────────────
-  // 模式：聊天（默认，只靠记忆召回）/ 工作（带最近几轮 + 更宽预算）。
-  // 以前面板里根本没有入口 —— 想换只能改 config.json。
-  // 自动切档：chip 显示「自动 · <这轮判出来的档>」；手动点了就固定下来（2026-11-07）
-  var MODE_AUTO = true, MODE_RESOLVED = 'chat';
-  function paintMode(m, resolved){
-    var b = $('nb-modechip');
-    if (!b) return;
-    if (resolved) MODE_RESOLVED = resolved;
-    if (m === 'auto') {
-      MODE_AUTO = true;
-      b.textContent = '自动 · ' + (MODE_RESOLVED === 'work' ? '工作' : '聊天');
-      b.className = 'nb-modechip auto' + (MODE_RESOLVED === 'work' ? ' on' : '');
-      b.title = '按每句话自己判断该用哪一档；点一下可以手动固定';
-    } else {
-      MODE_AUTO = false;
-      b.textContent = m === 'work' ? '工作' : '聊天';
-      b.className = 'nb-modechip' + (m === 'work' ? ' on' : '');
-      b.title = '手动固定在这一档；再点两下可以回到自动';
-    }
-  }
-  // 每轮回答里带回来的真实档位（服务端判的），用来更新 chip 后半截
-  function noteResolvedMode(m){
-    if (!m) return;
-    MODE_RESOLVED = m;
-    if (MODE_AUTO) paintMode('auto', m);
-  }
-  function loadMode(){
-    fetch('/api/mode').then(function(r){ return r.json(); }).then(function(j){ paintMode((j && j.mode) || 'auto', j && j.resolved); }).catch(function(){});
+  // 顶栏聊天 / 工作同时切表面与回答策略；陪伴只换表面。
+  function setMode(m){
+    return fetch('/api/mode', { method:'POST', headers:H, body:JSON.stringify({ mode:m }) })
+      .then(function(r){ return r.json(); }).then(function(j){
+        if (!j || !j.ok) throw new Error((j && (j.why || j.error)) || '没切成');
+        return j;
+      });
   }
   var SURFACE = 'chat';
   var MEM_ECO = { summary:null, trend:null };
@@ -195,14 +171,6 @@
     toggle.setAttribute('aria-expanded', on ? 'true' : 'false');
     if (on && tab != null) showTab(tab);
     if (!on) { TAB = -1; paintTab(-1); }
-  }
-  function setMode(m){
-    return fetch('/api/mode', { method:'POST', headers:H, body:JSON.stringify({ mode:m }) })
-      .then(function(r){ return r.json(); }).then(function(j){
-        if (!j || !j.ok) throw new Error((j && (j.why || j.error)) || '没切成');
-        paintMode(j.mode, j.resolved);
-        return j;
-      });
   }
   function setSurface(s){
     if (s === 'companion') { go('chat'); companionOn(); paintSurface('companion'); return; }
@@ -315,9 +283,11 @@
     }).catch(function(){});
   }
 
+  var TL_OLDER = [], TL_HAS_MORE = false, TL_PREFIX_HAS_MORE = false, TL_LOADING = false;
   function loadTimeline(){
-    return fetch('/api/timeline').then(function(r){ return r.json(); }).then(function(blocks){
-      TL = blocks || [];
+    return fetch('/api/timeline?limit=200').then(function(r){ return r.json(); }).then(function(blocks){
+      TL = TL_OLDER.concat(blocks || []);
+      TL_HAS_MORE = (blocks || []).length >= 200 || TL_PREFIX_HAS_MORE;
       paintMemoryEcology();
       // 不在对话中途时，右栏显示**最近一轮**的过程（payload.trace 一直在库里）
       if (!BUSY) {
@@ -331,6 +301,23 @@
       renderLog();
       if (SURFACE === 'work') renderWorkProcess();
     }).catch(function(){});
+  }
+
+  function loadOlderTimeline(){
+    if (TL_LOADING || !TL_HAS_MORE) return;
+    var all = TL_OLDER.concat(TL), before = '';
+    for (var i = 0; i < all.length; i++) if (all[i].type === 'msg') { before = all[i].ts; break; }
+    if (!before) return;
+    TL_LOADING = true;
+    var q = new URLSearchParams({ limit:'200', before:before });
+    fetch('/api/timeline?' + q.toString()).then(function(r){ return r.json(); }).then(function(blocks){
+      var older = blocks || [];
+      TL_PREFIX_HAS_MORE = older.length >= 200;
+      TL_OLDER = older.concat(TL_OLDER);
+      TL = TL_OLDER.concat(TL);
+      TL_HAS_MORE = TL_PREFIX_HAS_MORE;
+      renderDays(); renderLog();
+    }).catch(function(){ tick('更早的记录没加载出来'); }).finally(function(){ TL_LOADING = false; });
   }
 
   var DAYS_SHOWN = 8;
@@ -459,6 +446,14 @@
         btn.remove();
       };
     });
+    if (TL_HAS_MORE) {
+      var older = document.createElement('button');
+      older.className = 'nb-timeline-more';
+      older.textContent = TL_LOADING ? '正在加载更早记录…' : '加载更早记录';
+      older.disabled = TL_LOADING;
+      older.onclick = loadOlderTimeline;
+      $('nb-log').insertBefore(older, $('nb-log').firstChild);
+    }
     requestAnimationFrame(function(){
       $('nb-page').scrollTop = AT_BOTTOM ? $('nb-page').scrollHeight : 0;
       updateLatest();
@@ -766,7 +761,6 @@
             if (ev.type === 'mode') {
               // 服务端判定的档位：自动模式下 chip 跟着变；本轮的过程呈现也跟着它分流
               turnMode = ev.mode || 'chat';
-              noteResolvedMode(ev.mode);
             } else if (ev.type === 'done') {
               var lb = $('nb-live'); if (lb) lb.className = '';
             // @seam SEAM-02 前端半边：reset 清屏与之后的 delta 重发必须成对（全块见 src/web/server.ts）。
@@ -3749,16 +3743,13 @@
       html += sec('外观',
         '<div class="nb-form">' +
         '<div class="nb-fld"><span>外壳</span><div class="nb-opts" id="cf-shell">' +
-        [['notebook', '记录本（三栏）'], ['classic', '专注（单栏）']].map(function(x){
-          return '<button class="nb-opt' + (((ui.shell || 'notebook') === x[0]) ? ' on' : '') +
-            '" data-shellv="' + x[0] + '" title="' + (x[0] === 'classic' ? '收起左侧索引与右侧切口签，顶栏 ≡ 临时叫回导航' : '默认三栏') +
-            '">' + x[1] + '</button>';
-        }).join('') + '</div></div>' +
+        '<button type="button" class="nb-opt on" data-shellv="notebook" aria-pressed="true">记录本（三栏）</button>' +
+        '</div></div>' +
         '<div class="nb-opts" id="cf-theme">' +
         [['night','Night Garden · 夜生花园']].map(function(x){
           return '<button type="button" class="nb-opt on" data-theme="' + x[0] + '" aria-pressed="true">' + x[1] + '</button>';
         }).join('') + '</div>' +
-        '<div class="nb-actrow"><span class="nb-empty">只维护这一套设计系统；旧主题配置值会自动回退 night。' +
+        '<div class="nb-actrow"><span class="nb-empty">只维护 Night Garden 与三栏记录本；旧主题回退 night，旧 classic 回退 notebook。' +
         '其余配置请用页首的「直接编辑配置 JSON」自己写。</span></div></div>');
       html += sec('开机片头',
         '<div class="nb-form">' +
@@ -4131,7 +4122,7 @@
               ui.shell = v;
               applyShell(v);
               shellPeek(false);
-              tick(v === 'classic' ? '外壳：专注（单栏）' : '外壳：记录本（三栏）');
+              tick('外壳：记录本（三栏）');
               cfgView();
             })
             .catch(function(e){ tick('没切换：' + e.message); });
@@ -4605,22 +4596,7 @@
   if (palBg) palBg.addEventListener('click', function(e){ if (e.target === palBg) palClose(); });
 
   // ── 启动 ─────────────────────────────────────
-  var modeChip = $('nb-modechip');
-  // 点一下循环：自动 → 聊天 → 工作 → 自动（自动时不再问，直接按句子判）
-  if (modeChip) modeChip.onclick = function(){
-    var next = MODE_AUTO ? 'chat' : (modeChip.textContent.indexOf('工作') >= 0 ? 'auto' : 'work');
-    modeChip.disabled = true;
-    setMode(next).then(function(j){
-      if (next === 'work') go('work');
-      else if (next === 'chat') go('chat');
-      tick(next === 'auto' ? '自动：按每句话自己判断该用哪档'
-        : next === 'work' ? '固定工作模式：计划、过程与产物已展开'
-        : '固定聊天模式：只保留回答与必要引用');
-      modeChip.disabled = false;
-    }).catch(function(e){ modeChip.disabled = false; tick(e.message || '没切成'); });
-  };
   loadTheme();
-  loadMode();
   checkSetup();
   loadState(); loadTimeline(); loadTabs(); loadHome(); loadAvatars();
   // 深链接：?view=home|chat|board|mem|docs|cap|ovw|sto|market|git|gap|task|cfg（截图、书签、排障都靠它）

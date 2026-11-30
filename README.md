@@ -31,12 +31,12 @@ There is exactly one interface, a **notebook**: days down the left, prose in the
 - **Not a general assistant**: no web search, no plugin marketplace; the 33 capabilities are local read/write/exec
 - **Not a mature product**: 0.1.0 (version reset and re-released 2026-11-17), built and used by one person; the rough edges are documented in `docs/` (Chinese)
 
-> **2026-11-17 evening correction (supersedes the same-day "distribution is back")**: Release **v0.1.0 and its
-> assets have been deleted** (owner decision: rebuild the installer and re-release after on-device testing);
-> **the repository stays public**, code version remains 0.1.0, the `v0.1.0` tag stays as a version marker.
-> **There is no installer to download right now**: use the test build (junction reading repo source) or build from source below.
-> The companion view was **reverted the same evening to its pre-11-17 behavior** (character sized against the whole companion area); the stage-yield approach is shelved pending testing.
-> Verification and distribution status: workspace `docs/ops/22 §0.5`.
+> **2026-11-30 re-release (supersedes the 2026-11-17 deletion notice)**: Release **v0.1.0 and its assets are back** —
+> a freshly built NSIS installer (Windows x64) is attached to the
+> [v0.1.0 Release](https://github.com/TATHPE/pseudo-digital-life-project/releases/tag/v0.1.0), together with
+> `release.json` (SHA-256 + byte count). The repository stays public; the code version remains 0.1.0 and the
+> `v0.1.0` tag points at this build. Download, verify with `npm run release:verify`, then install manually —
+> there is no silent auto-update. Verification and distribution status: workspace `docs/ops/22 §0.5`.
 
 ## Companion mode
 
@@ -50,7 +50,7 @@ The same memory and persona can live in a lighter window: she stands on your des
 |---|---|
 | ![Companion mode — ocean backdrop (Night Garden)](docs/images/companion-ocean-dark.png?v=20261124) | ![Notebook, three columns — chat surface](docs/images/workbench.png?v=20261124) |
 
-Only **Night Garden** is maintained. Legacy ledger / hermes / daylight / carbon config values automatically fall back to night. Two shells remain (three-column notebook / single-column focus, **three columns by default**). Chat, work and companion are three explicit surfaces; auto / chat / work only controls the response strategy. The boot splash defaults to the simple tier. Switch at runtime; there is no "new chat" button, silence gaps remain visible, and the status line stays "awake + time since last". Screenshots use isolated sample data with the setup banner hidden to show the shell.
+Only **Night Garden** is maintained. Legacy ledger / hermes / daylight / carbon config values automatically fall back to night. Only the three-column notebook remains; legacy `classic` focus-shell configs automatically fall back to `notebook`. Chat, work and companion are three explicit surfaces; auto / chat / work only controls the response strategy. The boot splash defaults to the simple tier. Switch at runtime; there is no "new chat" button, silence gaps remain visible, and the status line stays "awake + time since last". Screenshots use isolated sample data with the setup banner hidden to show the shell.
 
 ## What it does
 
@@ -65,11 +65,19 @@ Only **Night Garden** is maintained. Legacy ledger / hermes / daylight / carbon 
 
 ## Quick start
 
-### Installer (Windows x64) — **no downloadable build right now**
+### Installer (Windows x64)
 
-> Release v0.1.0 and its assets were deleted on the evening of 2026-11-17: the owner will rebuild the
-> installer and re-release after on-device testing. For now use the test build (`D:\Apps\PDLP`, junction
-> reading repo source) or build from source (next section).
+Download `Pseudo Digital Life Project_0.1.0_x64-setup.exe` from the
+[v0.1.0 Release](https://github.com/TATHPE/pseudo-digital-life-project/releases/tag/v0.1.0). It bundles Node 24 and the
+source, so no separate runtime install is needed. Verify before installing:
+
+```bash
+npm run release:verify            # compares the local installer against release.json (SHA-256 + size)
+```
+
+Data lives outside the install directory (defaults to a non-C: drive), so overwriting the install does not touch
+your memories. See [`docs/ops/26`](docs/ops/26-更新与卸载策略.md) for the upgrade/uninstall procedure.
+To build from source instead, use the next section.
 
 First launch opens a guided setup (eight steps): environment check → install Ollama → pull embedding model → pull chat model → (optional) API key → persona → smoke test → first sentence.
 **Every step can be paused, stepped back or skipped.** If you skip, a banner stays at the top until a model is actually configured.
@@ -150,7 +158,7 @@ After changing the assembly fixtures or the embed model, run `--refresh-embeddin
 - If you skip the setup guide, chat only works when a local chat model is installed: it then falls back to that model, which **cannot use tools** and says so in the top bar. With no local model, the banner keeps telling you to configure one
 - Task orchestration advances one step per tick and stops after two steps without progress; there is no planning tree, no parallelism
 - `memory.db` is plain SQLite; secrets are sealed with DPAPI and do not survive a machine move
-- No **silent** auto-update: new versions are downloaded, SHA-256 verified and installed manually (`/api/version` reports the installed build; see [`docs/ops/26`](docs/ops/26-更新与卸载策略.md)); the repository is public, but Release v0.1.0 and its assets were deleted on 2026-11-17 pending owner testing, so there is currently no downloadable installer; no system integration beyond the tray, single user
+- No **silent** auto-update: new versions are downloaded from the [v0.1.0 Release](https://github.com/TATHPE/pseudo-digital-life-project/releases/tag/v0.1.0), SHA-256 verified and installed manually (`/api/version` reports the installed build; see [`docs/ops/26`](docs/ops/26-更新与卸载策略.md)); no system integration beyond the tray, single user
 - The installer bundles the Cubism Core and the whale-girl mesh rig: the former follows the Live2D official license (free for personal / small-scale use; commercial distribution needs its own terms), the latter is generated from artwork via RuiC-2D (see `src/web/static/pal/VENDOR.md`); Live2D models you import stay in your data directory and are **never shipped with the installer**
 - P10 still lets 1–2 weakly related memories in: vector candidates have no relevance floor (cos 0.49–0.60 lands next to a true hit at 0.72). A threshold would cut the true hits too; a cross-encoder was evaluated and deliberately dropped on 2026-11-10 (see `docs/ops/24`), so this is an accepted known limit
 ## License

@@ -26,7 +26,7 @@ export interface ToolSpec {
 
 export interface ToolRegistry {
   list(): ToolSpec[];
-  schema(): Array<{ type: "function"; function: { name: string; description: string; parameters: unknown } }>;
+  schema(allow?: (name: string) => boolean): Array<{ type: "function"; function: { name: string; description: string; parameters: unknown } }>;
   run(name: string, args: Record<string, unknown>): Promise<{ ok: boolean; output: string; needsConfirm?: boolean; tier: string }>;
   /**
    * 换掉外部工具表（MCP 重连后用）。
@@ -83,7 +83,7 @@ export function createToolRegistry(deps: RegistryDeps): ToolRegistry {
           .run(new Date().toISOString(), "tools_refreshed", "system", "mcp", JSON.stringify({ n: ext.length, names: ext.map((e) => e.name).slice(0, 20) }));
       } catch { /* 记不上就算了 */ }
     },
-    schema: () => all.map((t) => ({
+    schema: (allow) => all.filter((t) => !allow || allow(t.name)).map((t) => ({
       type: "function" as const,
       function: { name: apiName(t.name), description: t.description, parameters: t.parameters },
     })),

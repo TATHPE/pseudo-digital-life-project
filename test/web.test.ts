@@ -13,7 +13,7 @@ import { execute } from "../src/execute.ts";
 import { ingestFile } from "../src/ingest.ts";
 import { loadPolicy } from "../src/policy.ts";
 import { NOTEBOOK, NB_JS } from "../src/web/notebook.ts";
-import { UI_THEMES, writeFileConfig } from "../src/configfile.ts";
+import { UI_THEMES, UI_SHELLS, writeFileConfig } from "../src/configfile.ts";
 import { groupTimeline, gapLabel } from "../src/web/timeline.ts";
 import { expenseLine } from "../src/web/state.ts";
 import type { AddressInfo } from "node:net";
@@ -111,7 +111,7 @@ test("GET / 分流：没配完给引导页；配完了给记录本（2026-11-05 
 test("POST /api/say：SSE 流式返回，并把两条事件写进 inbox", async () => {
   const { srv, base, dir } = await start();
   try {
-    const r = await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "在吗" }) });
+    const r = await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: "在吗" }) });
     assert.equal(r.headers.get("content-type"), "text/event-stream; charset=utf-8");
     const text = await r.text();
     const frames = text.split("\n\n").filter(Boolean).map((f) => JSON.parse(f.replace(/^data: /, "")));
@@ -124,6 +124,22 @@ test("POST /api/say：SSE 流式返回，并把两条事件写进 inbox", async 
     assert.equal(tl.filter((b) => b.type === "msg").length, 2, "一问一答");
     assert.equal(tl.filter((b) => b.role === "user").length, 1);
     void dir;
+  } finally { srv.close(); }
+});
+
+test("POST /api/say：同站跨源写与 text/plain 都被拒绝", async () => {
+  const { srv, base } = await start();
+  try {
+    const noHeader = await fetch(`${base}/api/say`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "在吗" }),
+    });
+    assert.equal(noHeader.status, 403, "缺少 x-jj 的同站跨源 POST 必须被挡");
+    const plain = await fetch(`${base}/api/say`, {
+      method: "POST", headers: { "content-type": "text/plain", "x-jj": "1" }, body: JSON.stringify({ text: "在吗" }),
+    });
+    assert.equal(plain.status, 415, "say 只接受 application/json");
+    const tl = await (await fetch(`${base}/api/timeline`)).json() as any[];
+    assert.equal(tl.filter((b) => b.type === "msg").length, 0, "被拒请求不能写记忆");
   } finally { srv.close(); }
 });
 
@@ -156,7 +172,7 @@ test("POST /api/say 云载荷统一剔除 P6/P12/P13/P21 的 local_only 内容",
   });
   const base = `http://127.0.0.1:${await listenSafe(srv)}`;
   try {
-    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "在吗" }) })).text();
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: "在吗" }) })).text();
     for (const secret of ["LOCAL_CONTRACT_SECRET", "LOCAL_AGENDA_SECRET", "LOCAL_INTERPRETATION_SECRET", "LOCAL_SIGHT_SECRET"]) {
       assert.ok(!captured.includes(secret), `${secret} 泄漏进云载荷`);
     }
@@ -183,7 +199,7 @@ test("auto 模式：server 把每轮实际档位传给 getChat", async () => {
   });
   const base = `http://127.0.0.1:${await listenSafe(srv)}`;
   try {
-    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
     assert.equal(seenMode, "work");
   } finally { srv.close(); d.db.close(); }
 });
@@ -211,10 +227,10 @@ test("档位随轮落库：agent_reply 带 mode，timeline 透传（工作/聊�
     const H = { "content-type": "application/json", "x-jj": "1" };
     // 手动钉成 work：这轮的 agent_reply 必须带 mode:"work"（回放据此展开过程）
     await fetch(`${base}/api/mode`, { method: "POST", headers: H, body: JSON.stringify({ mode: "work" }) });
-    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
     // 钉回 chat：下一轮带 mode:"chat"（回放只出回答）
     await fetch(`${base}/api/mode`, { method: "POST", headers: H, body: JSON.stringify({ mode: "chat" }) });
-    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "在吗" }) })).text();
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: "在吗" }) })).text();
 
     const tl = await (await fetch(`${base}/api/timeline`)).json() as any[];
     const agents = tl.filter((b: any) => b.type === "msg" && b.role === "agent");
@@ -246,9 +262,9 @@ test("timeline 回填按位配对：同毫秒落库的两轮各拿各的档位�
   try {
     const H = { "content-type": "application/json", "x-jj": "1" };
     await fetch(`${base}/api/mode`, { method: "POST", headers: H, body: JSON.stringify({ mode: "work" }) });
-    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: "跑一遍测试再把结果整理成表" }) })).text();
     await fetch(`${base}/api/mode`, { method: "POST", headers: H, body: JSON.stringify({ mode: "chat" }) });
-    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "在吗" }) })).text();
+    await (await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: "在吗" }) })).text();
 
     const tl = await (await fetch(`${base}/api/timeline`)).json() as any[];
     const agents = tl.filter((b: any) => b.type === "msg" && b.role === "agent");
@@ -266,7 +282,7 @@ test("POST /api/say 会当场记住「记住：X」（不等夜里那次批处�
   try {
     const r = await fetch(`${base}/api/say`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-jj": "1" },
       body: JSON.stringify({ text: "记住：我对花生过敏" }),
     });
     const sse = await r.text();   // 读完 SSE，确保这一轮跑完
@@ -441,7 +457,7 @@ test("编码闸：非 UTF-8（GBK）请求体拒收，不写进记忆", async ()
     // 用 latin1 造一个"解出来是 U+FFFD"的字节序列（真实场景是 GBK 的 UTF-8 误解码）
     const gbk = Buffer.concat([Buffer.from([0xd3, 0xef]), Buffer.from("x")]);
     const r = await fetch(`${base}/api/say`, {
-      method: "POST", headers: { "content-type": "application/json" },
+      method: "POST", headers: { "content-type": "application/json", "x-jj": "1" },
       body: Buffer.concat([Buffer.from('{"text":"'), gbk, Buffer.from('"}')]),
     });
     assert.equal(r.status, 400);
@@ -454,7 +470,7 @@ test("会话：一问一答挂在同一个 session 上，关掉之后开新的�
   const { srv, base } = await start();
   try {
     const say = async (t: string) => {
-      const r = await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t }) });
+      const r = await fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: t }) });
       return await r.text();
     };
     await say("第一句");
@@ -484,7 +500,7 @@ test("会话改名/打断 + 授权窗口收回：面板补全的写操作（2026
   const { srv, base } = await start();
   try {
     const h = { "content-type": "application/json", "x-jj": "1" };
-    const say = (t: string) => fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t }) }).then((r) => r.text());
+    const say = (t: string) => fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: t }) }).then((r) => r.text());
     await say("第一句");
     const id = ((await (await fetch(`${base}/api/sessions`)).json()) as any).sessions[0].id;
 
@@ -644,7 +660,7 @@ test("会话：分叉与撤回（2026-11-05）", async () => {
   const { srv, base } = await start();
   try {
     const h = { "content-type": "application/json", "x-jj": "1" };
-    const say = (t: string) => fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t }) }).then((r) => r.text());
+    const say = (t: string) => fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: t }) }).then((r) => r.text());
     await say("一");
     await say("二");
     const l = await (await fetch(`${base}/api/sessions`)).json() as any;
@@ -668,7 +684,7 @@ test("轮次：一问一答配成一轮，能单独撤回（2026-11-05）", asyn
   const { srv, base } = await start();
   try {
     const h = { "content-type": "application/json", "x-jj": "1" };
-    const say = (t: string) => fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t }) }).then((r) => r.text());
+    const say = (t: string) => fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: t }) }).then((r) => r.text());
     await say("第一问");
     await say("第二问");
     const l = await (await fetch(`${base}/api/sessions`)).json() as any;
@@ -709,7 +725,7 @@ test("引导重答：带着补充要求重生成一条，并顶替这一轮的�
   const { srv, base } = await start();
   try {
     const h = { "content-type": "application/json", "x-jj": "1" };
-    const say = (t: string) => fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: t }) }).then((r) => r.text());
+    const say = (t: string) => fetch(`${base}/api/say`, { method: "POST", headers: { "content-type": "application/json", "x-jj": "1" }, body: JSON.stringify({ text: t }) }).then((r) => r.text());
     await say("第一问");
     const l = await (await fetch(`${base}/api/sessions`)).json() as any;
     const id = l.sessions[0].id;
@@ -1410,7 +1426,7 @@ test("缺口会进对话：一次 /api/say 之后记下「问过了」，免得�
   const { srv, base, dir } = await start();
   try {
     await (await fetch(`${base}/api/say`, {
-      method: "POST", headers: { "content-type": "application/json" },
+      method: "POST", headers: { "content-type": "application/json", "x-jj": "1" },
       body: JSON.stringify({ text: "在吗" }),
     })).text();
     const { DatabaseSync } = await import("node:sqlite");
@@ -1530,16 +1546,20 @@ test("主题：Night Garden 是唯一可选主题，旧四档配置自动回退 
     const bad = await fetch(`${base}/api/ui`, { method: "PUT", headers: h, body: JSON.stringify({ theme: "neon" }) });
     assert.equal(bad.status, 400, "不认识的主题要拒");
 
-    // 外壳默认三栏；classic 首屏就收边，不闪三栏
-    const sh0 = await (await fetch(`${base}/api/ui`)).json() as { shell?: string };
+    // 外壳只保留三栏；旧 classic 配置读取时回退 notebook
+    const sh0 = await (await fetch(`${base}/api/ui`)).json() as { shell?: string; shells?: string[] };
     assert.equal(sh0.shell, "notebook", "没写 shell 就是三栏记录本");
+    assert.deepEqual(sh0.shells, ["notebook"], "设置只暴露三栏");
+    writeFileConfig(dir, { ui: { shell: "classic" } });
+    const shOld = await (await fetch(`${base}/api/ui`)).json() as { shell?: string; raw?: { shell?: string | null } };
+    assert.equal(shOld.shell, "notebook", "旧 classic 配置要回退 notebook");
+    assert.equal(shOld.raw?.shell, "classic", "raw 仍保留用户原值");
     const html0 = await (await fetch(`${base}/?skip=1`)).text();
-    assert.ok(!tagOf(html0).includes("data-shell"), "默认三栏不带收边属性");
+    assert.ok(!tagOf(html0).includes("data-shell"), "三栏首屏不带收边属性");
     const shPut = await fetch(`${base}/api/ui`, { method: "PUT", headers: h, body: JSON.stringify({ shell: "classic" }) });
-    assert.equal(shPut.status, 200);
-    const html1 = await (await fetch(`${base}/?skip=1`)).text();
-    assert.ok(tagOf(html1).includes('data-shell="classic"'), "配了 classic 首屏就要收边");
+    assert.equal(shPut.status, 400, "classic 不再允许作为新选择写入");
     await fetch(`${base}/api/ui`, { method: "PUT", headers: h, body: JSON.stringify({ shell: "notebook" }) });
+    assert.deepEqual([...UI_SHELLS], ["notebook"], "只维护一套外壳");
 
     const m = NB_JS.match(/var UI_THEMES = \[([^\]]*)\]/);
     assert.ok(m, "notebook.js 里要有 UI_THEMES 清单");

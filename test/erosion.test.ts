@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { openDb } from "../src/db.ts";
 import { remember } from "../src/store.ts";
 import { erodeStage1, erodeStage2, nextErosion, tickErosion, renderEroded, ERODE_W } from "../src/erosion.ts";
+import { search } from "../src/retrieve.ts";
+import { recallForBrief } from "../src/recall.ts";
 
 test("第一段：抹掉细节（时间/数字/路径），骨架还在，并明说细节忘了", () => {
   const s = erodeStage1("10-30 18:43 进程被杀 35 分钟，日志在 D:\LLM\jingjing\data\logs 里");
@@ -33,6 +35,19 @@ test("推进一格：0→1→2→到头（第三次该归档）", () => {
   assert.equal(nextErosion("吃过烧烤", 0)!.stage, 1);
   assert.equal(nextErosion("吃过烧烤（细节记不清了）", 1)!.stage, 2);
   assert.equal(nextErosion("吃…（做过什么，记不清了）", 2), null);
+});
+
+test("侵蚀阶段从检索透传到简报召回，原文不再冒充清晰记忆", async () => {
+  const home = mkdtempSync(join(tmpdir(), "jj-ero-recall-"));
+  try {
+    const { db } = openDb(join(home, "memory.db"));
+    const id = remember(db, { text: "10-30 18:43 在 D:\\tmp 吃过烧烤 30 分钟", kind: "episode", layer: "narrative", sensitivity: "shareable" });
+    db.prepare("UPDATE memories SET erase_stage=1 WHERE id=?").run(id);
+    const hit = (await search(db, null, "烧烤", { k: 5 })).hits.find((h) => h.id === id);
+    assert.equal(hit?.eraseStage, 1);
+    const recalled = (await recallForBrief(db, null, "烧烤", { memK: 5, home })).recalled.find((m) => m.id === `mem:${id}`);
+    assert.equal(recalled?.eraseStage, 1);
+  } finally { try { rmSync(home, { recursive: true, force: true }); } catch { /* ignore */ } }
 });
 
 test("跑一轮：低权重才侵蚀，被想起过很多次的不动，契约层不动，到头就归档", () => {

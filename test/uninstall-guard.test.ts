@@ -40,7 +40,8 @@ test("junction 被报出来（且不会跟随进去扫），守卫判红并给�
     assert.ok(!links.some((l) => l.includes("outside/keep.ts")), "不许跟随链接进去");
     const a = assessUninstall(root);
     assert.equal(a.safe, false);
-    assert.ok(a.advice.some((s) => s.includes("Rename-Item")));
+    assert.ok(a.advice.some((s) => s.includes("[System.IO.Directory]::Delete")));
+    assert.ok(!a.advice.some((s) => s.includes("Rename-Item")), "改名不会移除 junction");
     assert.ok(existsSync(join(root, "outside", "keep.ts")), "守卫只读，不能删目标");
   } finally { clean(root); }
 });

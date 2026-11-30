@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** jingjing CLI（M0）：migrate | remember | search | verify | outage | decay | bench */
 import { mkdirSync, appendFileSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { openDb, selfCheck, meta, setMeta } from "../db.ts";
@@ -423,7 +423,13 @@ async function main(): Promise<void> {
         const parentPid = Number(process.env.JJ_PARENT_PID ?? "");
         if (Number.isFinite(parentPid) && parentPid > 0) {
           setInterval(() => {
-            try { process.kill(parentPid, 0); } catch { console.error("[sidecar] 壳已退出，我也退"); process.exit(0); }
+            try { process.kill(parentPid, 0); } catch {
+              console.error("[sidecar] 壳已退出，连同 MCP / shell 子进程一起退");
+              if (process.platform === "win32") {
+                spawnSync("taskkill", ["/PID", String(process.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+              }
+              process.exit(0);
+            }
           }, 2000).unref?.();
         }
       }

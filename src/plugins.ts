@@ -150,7 +150,7 @@ export interface MarketQuery {
   q?: string; limit?: number; sort?: "stars" | "downloads" | "updated" | "name";
   force?: boolean; timeoutMs?: number;
   /** 测试注入，避免打真网络 */
-  fetch?: (url: string, signal: AbortSignal) => Promise<{ ok: boolean; status: number; headers: { get(k: string): string | null }; text(): Promise<string> }>;
+  fetch?: (url: string, signal: AbortSignal, init?: RequestInit) => Promise<{ ok: boolean; status: number; headers: { get(k: string): string | null }; text(): Promise<string> }>;
 }
 
 const str = (x: unknown, max = 500): string => typeof x === "string" ? x.trim().slice(0, max) : "";
@@ -292,8 +292,8 @@ export async function fetchMarket(source: string, q: MarketQuery = {}): Promise<
   if (busy) return busy;
 
   const p = (async () => {
-    const doFetch = q.fetch ?? ((u: string, signal: AbortSignal) => fetch(u, { signal }));
-    const res = await doFetch(url, AbortSignal.timeout(q.timeoutMs ?? 30_000));
+    const doFetch = q.fetch ?? ((u: string, signal: AbortSignal, init?: RequestInit) => fetch(u, { ...init, signal }));
+    const res = await doFetch(url, AbortSignal.timeout(q.timeoutMs ?? 30_000), { redirect: "manual" });
     if (!res.ok) throw new Error(`E_MARKET_HTTP: HTTP ${res.status}`);
     let raw: unknown;
     try { raw = JSON.parse(await readLimited(res as Parameters<typeof readLimited>[0], MARKET_MAX_BYTES)); }

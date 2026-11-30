@@ -76,6 +76,16 @@ test("三种拒绝：同一条 / 不存在 / 已经判过", () => {
   assert.equal(resolveConflict(db, { keepId: a, dropId: b }, NOW).code, "E_ALREADY", "重复判不能重复写事件");
 });
 
+test("判准方已过期或被取代：拒绝裁决，不能误归档有效对方", () => {
+  const { db, a, b } = pair();
+  const c = remember(db, { layer: "narrative", kind: "fact", text: "新事实" });
+  db.prepare("UPDATE memories SET status='archived', superseded_by=? WHERE id=?").run(c, a);
+  const r = resolveConflict(db, { keepId: a, dropId: b }, NOW);
+  assert.equal(r.code, "E_STALE");
+  assert.equal(db.prepare("SELECT status FROM memories WHERE id=?").get(b)!.status, "active");
+  assert.equal(pendingConflicts(db).length, 0, "过期端点不能继续进待判队列");
+});
+
 test("taint 单向：外部内容不能推翻内部记忆", () => {
   const home = H();
   const d = openDb(join(home, "m.db"));

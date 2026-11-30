@@ -12,7 +12,7 @@
  *  2. 数值只校验范围，不静默替换成默认值。
  *  3. apiKey 永远不进 config.json（走 SecretStore），这里只认有没有。
  */
-import { UI_THEMES, type CfgGroup, type FileConfig } from "./configfile.ts";
+import { UI_THEMES, UI_SHELLS, type CfgGroup, type FileConfig } from "./configfile.ts";
 
 export type PatchResult<T> = { ok: true; patch: T } | { ok: false; error: string; why: string };
 
@@ -124,7 +124,7 @@ export function rawPatch(body: Record<string, unknown>): PatchResult<Partial<Fil
         // 那又是「替你预设」。不如当场拒掉，说清有哪几档（与 /api/ui 的校验一致）。
         const v = String(u[k] ?? "").slice(0, 60);
         const allowed = k === "theme" ? UI_THEMES
-          : k === "shell" ? ["classic", "notebook"]
+          : k === "shell" ? UI_SHELLS
             : ["off", "simple", "full"];
         if (!allowed.includes(v)) return { ok: false, error: "E_BAD_RAW", why: `${k} 只能是 ${allowed.join(" / ")}` };
         clean[k] = v;

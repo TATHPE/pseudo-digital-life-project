@@ -43,7 +43,12 @@ function mk(now: Date) {
 
 /** 固定 judge：按给定判定回，token 数可指定 */
 const fakeJudge = (verdicts: Verdict[], tokens = 300) =>
-  async (cs: Candidate[]) => ({ verdicts: verdicts.filter((v) => v.idx >= 0 && v.idx < cs.length), tokens });
+  async (cs: Candidate[]) => {
+    const out = verdicts.filter((v) => v.idx >= 0 && v.idx < cs.length);
+    const seen = new Set(out.map((v) => v.idx));
+    for (let i = 0; i < cs.length; i++) if (!seen.has(i)) out.push({ idx: i, verdict: "trivial", reason: "测试默认判定" });
+    return { verdicts: out, tokens };
+  };
 
 /** 2026-06-15 上午十点（本地时间），避开静音窗 */
 const T0 = new Date(2026, 5, 15, 10, 0, 0);
@@ -283,13 +288,27 @@ test("parseVerdicts：围栏、脏文本、越界 idx、非法 verdict 都能容
   const dirty = parseVerdicts('好的，结果如下：[{"idx":0,"verdict":"odd","reason":"反常"}] 以上。', 1);
   assert.equal(dirty.length, 1);
   assert.equal(dirty[0]!.verdict, "odd");
-  // 越界与非法值丢弃
-  const junk = parseVerdicts('[{"idx":7,"verdict":"notable","reason":"越界"},{"idx":0,"verdict":"maybe","reason":"非法"},{"idx":1,"verdict":"notable","reason":"合法"}]', 2);
-  assert.equal(junk.length, 1);
-  assert.equal(junk[0]!.idx, 1);
+  // 缺项、越界、非法值都让整批判定失败，不能推进游标
+  const junk = '[{"idx":7,"verdict":"notable","reason":"越界"},{"idx":0,"verdict":"maybe","reason":"非法"},{"idx":1,"verdict":"notable","reason":"合法"}]';
+  assert.throws(() => parseVerdicts(junk, 2), /E_PERCEIVE_INCOMPLETE/);
+  assert.throws(() => parseVerdicts("[]", 2), /E_PERCEIVE_INCOMPLETE/);
+  assert.throws(() => parseVerdicts('[{"idx":0,"verdict":"trivial"},{"idx":0,"verdict":"odd"}]', 2), /E_PERCEIVE_INCOMPLETE/);
   // 完全没有数组 → 抛（判定失败路径）
   assert.throws(() => parseVerdicts("模型罢工了", 2), /E_PERCEIVE_PARSE/);
   assert.throws(() => parseVerdicts("[{broken", 2), /E_PERCEIVE_PARSE/);
+});
+
+test("判定缺项：整批失败、不写 observation、不推进游标", async () => {
+  const { home, dataRoot, d } = mk(T0);
+  const r = await runSample({
+    db: d.db, home, dataRoot, now: T0,
+    judge: async () => ({ verdicts: [{ idx: 0, verdict: "notable", reason: "只判了一条" }], tokens: 10 }),
+  });
+  assert.equal(r.judged, false);
+  assert.equal(r.stored, 0);
+  assert.match(r.judgeError ?? "", /E_PERCEIVE_INCOMPLETE/);
+  assert.equal(d.db.prepare("SELECT count(*) c FROM observations").get()!.c, 0);
+  assert.equal(d.db.prepare("SELECT value FROM meta WHERE key='perception_cursor_local.system'").get(), undefined);
 });
 
 test("无证据链的候选不落表（宁可漏记，不可假记）", async () => {

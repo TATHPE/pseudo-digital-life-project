@@ -85,6 +85,38 @@ test("失败后的 user 提醒放在所有 tool 消息之后", async () => {
   assert.ok(events.includes("tool_result"), "要吐出 tool_result");
 });
 
+test("allowTool 同时过滤 schema 与执行，模型不能硬报 fs.read", async () => {
+  let runs = 0;
+  let seenSchema: string[] = [];
+  const tools = {
+    schema: (allow?: (name: string) => boolean) => [
+      { type: "function", function: { name: "memory_search" } },
+      { type: "function", function: { name: "fs_read" } },
+    ].filter((t) => !allow || allow(t.function.name.replaceAll("_", "."))).map((t) => t),
+    list: () => [],
+    async run() { runs++; return { ok: true, output: "secret", tier: "T0" }; },
+  } as never;
+  let turn = 0;
+  const chat = async function* (_messages: unknown[], schema: unknown) {
+    seenSchema = (schema as Array<{ function: { name: string } }>).map((x) => x.function.name);
+    turn++;
+    if (turn === 1) {
+      yield { type: "tool_calls", calls: [{ id: "x", name: "fs_read", args: "{}" }] };
+      yield { type: "done", finish: "tool_calls" };
+    } else {
+      yield { type: "delta", text: "不能读" };
+      yield { type: "done", finish: "stop" };
+    }
+  };
+  const events: Array<{ type: string; result?: string }> = [];
+  for await (const ev of runAgent({ chat, tools, guards: false, allowTool: (name: string) => !/^fs[._]/.test(name) } as never, "sys", "读私密文件")) {
+    events.push(ev as never);
+  }
+  assert.deepEqual(seenSchema, ["memory_search"], "fs.read 不能出现在云端 schema");
+  assert.equal(runs, 0, "执行侧也必须拒绝");
+  assert.match(events.find((e) => e.type === "tool_result")?.result ?? "", /E_TOOL_DENIED/);
+});
+
 test("「边想边说」不能混进回答：带工具调用那一步说的话标成 think", async () => {
   // 用户看到的：「我先看一眼磁盘上记忆库的实际大小…」「错误读懂了…」混在答复里，
   // 看着像回答不完整。判据是结构性的，不看措辞：

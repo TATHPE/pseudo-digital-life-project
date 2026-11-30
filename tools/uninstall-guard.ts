@@ -59,11 +59,10 @@ export function assessUninstall(root: string): UninstallAssessment {
   if (links.length) {
     advice.push("检测到链接（junction / symlink）—— 卸载器可能沿链接递归删到目标目录，先把链接回滚成实体目录：");
     for (const l of links) advice.push("  · " + l);
-    advice.push("  PowerShell（纯改名，别用 Remove-Item -Recurse 删 junction）：");
-    const first = links[0] ?? "app/src";
-    advice.push("    Rename-Item -LiteralPath '" + join(root, first) + "' -NewName '" + (first.split("/").pop() ?? "src") + ".test-link'");
+    advice.push("  PowerShell（只删 junction 本体，绝不递归）：");
+    for (const l of links) advice.push("    [System.IO.Directory]::Delete('" + join(root, l) + "')");
     advice.push("    再把安装版自带的 src.release-* 备份改回 src（本机备份名见 desktop/DEV.md）");
-    advice.push("  完整回滚步骤见 desktop/DEV.md。");
+    advice.push("  重新运行卸载守卫，确认 links=0 后再卸载。");
   }
   if (dataInside.length) {
     advice.push("安装目录内含数据（" + dataInside.join(", ") + "）—— 卸载前先导出备份，并把数据目录搬到安装目录之外。");

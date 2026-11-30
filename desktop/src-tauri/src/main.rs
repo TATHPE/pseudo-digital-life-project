@@ -582,15 +582,27 @@ fn tick_node() -> String {
     "node".to_string()
 }
 
+/// `--tick` 的 home：显式参数 > JJ_HOME > 桌面 where.json；切换工作区域后宿主任务也要跟着走。
+fn tick_home(args: &[String]) -> Option<std::path::PathBuf> {
+    if let Some(w) = args.windows(2).find(|w| w[0] == "--home") {
+        return Some(std::path::PathBuf::from(&w[1]));
+    }
+    if let Ok(home) = std::env::var("JJ_HOME") {
+        if !home.trim().is_empty() { return Some(std::path::PathBuf::from(home)); }
+    }
+    let appdata = std::env::var_os("APPDATA")?;
+    let pointer = std::path::PathBuf::from(appdata).join("life.pseudolife.desktop").join("where.json");
+    let raw = std::fs::read_to_string(pointer).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let root = value.get("dataRoot")?.as_str()?;
+    if root.trim().is_empty() { return None; }
+    Some(std::path::PathBuf::from(root).join("data"))
+}
+
 /// `--tick`：跑一次 standing tick 就退，**不初始化 Tauri**（不建窗口、不建托盘）。
 /// 退出码原样带走 —— `1` 表示"有常驻指令被自动停用"，那是给人看的信号，别吞掉。
 fn run_tick(args: &[String]) -> i32 {
-    let home = args
-        .windows(2)
-        .find(|w| w[0] == "--home")
-        .map(|w| std::path::PathBuf::from(&w[1]))
-        .or_else(|| std::env::var("JJ_HOME").ok().map(std::path::PathBuf::from));
-    let Some(home) = home else {
+    let Some(home) = tick_home(args) else {
         // GUI 进程没有 stdout，只能靠 shell.log 留痕
         return 2;
     };
@@ -615,7 +627,7 @@ fn run_tick(args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::can_navigate;
+    use super::{can_navigate, tick_home};
 
     /// 守住启动握手：不许退回「health 一好就换页」，也不许没有地址就换页。
     #[test]
@@ -626,5 +638,11 @@ mod tests {
         assert!(!can_navigate(true, false, true, true), "已经换过页就不许再换");
         assert!(can_navigate(false, true, true, false), "兜底放行：不能永远停在预热页");
         assert!(!can_navigate(false, true, false, false), "兜底也不能没有地址就换页");
+    }
+
+    #[test]
+    fn tick_home_honors_explicit_argument() {
+        let args = vec!["--home".to_string(), "D:/explicit/data".to_string()];
+        assert_eq!(tick_home(&args), Some(std::path::PathBuf::from("D:/explicit/data")));
     }
 }

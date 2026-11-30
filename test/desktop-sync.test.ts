@@ -57,14 +57,18 @@ test("桌面快照：安装失败保留旧快照，暂存目录不残留", () =>
 
 test("桌面快照：版本不一致、同步中改源码或未装依赖均拒绝替换", () => {
   const { root, app } = rig();
+  syncDesktopBundle(root, install);
+  put(join(app, "src/keep.ts"), "keep");
   put(join(root, "desktop/src-tauri/Cargo.toml"), 'version = "0.1.0"');
+  assert.throws(() => checkDesktopBundle(root), /版本不一致/, "只读检查也必须抓版本漂移");
+  assert.throws(() => syncIfNeeded(root, install), /版本不一致/, "构建钩子不能靠跳过绕过版本校验");
   assert.throws(() => syncDesktopBundle(root, install), /版本不一致/);
   put(join(root, "desktop/src-tauri/Cargo.toml"), 'version = "0.1.1"');
   assert.throws(() => syncDesktopBundle(root, (stage) => {
     install(stage); put(join(root, "src/cli/jingjing.ts"), "过程中改了");
   }), /源码发生变化/);
   assert.throws(() => syncDesktopBundle(root, () => {}), /生产依赖未生成/);
-  assert.ok(existsSync(join(app, "src/old.ts")));
+  assert.ok(existsSync(join(app, "src/keep.ts")), "失败同步不能替换已有快照");
 });
 
 test("桌面快照：只检查不修复，源码漂移或旧文件残留都判红", () => {

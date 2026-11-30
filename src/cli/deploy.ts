@@ -11,7 +11,7 @@
  *   deploy supervise -- <cmd…>        起子进程 + 观察窗口 + 崩了自动回滚重来
  *   deploy mutate                     变异测试：故意跑一个"启动即崩"的版本，验证自动回槽
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -37,6 +37,14 @@ const has = (rest: string[], name: string) => rest.includes(name);
 function cmdline(rest: string[]): string[] {
   const i = rest.indexOf("--");
   return i < 0 ? [] : rest.slice(i + 1);
+}
+
+function killTree(child: ChildProcess): void {
+  if (process.platform === "win32" && child.pid) {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  } else {
+    try { child.kill("SIGKILL"); } catch { /* 已退出 */ }
+  }
 }
 
 interface ExitInfo {
@@ -101,9 +109,12 @@ export async function supervise(o: SuperviseOpts): Promise<{ code: number; rolle
         log(`[watchdog] ${describe(d)}`);
         // 回滚了就不能让旧版本的进程继续跑：它已经不被信任了
         killedForRollback = true;
-        try { child.kill("SIGTERM"); } catch { /* 已退出 */ }
-        const hard = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* 已退出 */ } }, 2000);
-        (hard as { unref?: () => void }).unref?.();
+        if (process.platform === "win32") killTree(child);
+        else {
+          try { child.kill("SIGTERM"); } catch { /* 已退出 */ }
+          const hard = setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* 已退出 */ } }, 2000);
+          (hard as { unref?: () => void }).unref?.();
+        }
       } else if (d.action === "ok") {
         log(`[watchdog] ${describe(d)}`);
       }

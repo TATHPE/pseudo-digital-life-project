@@ -1,0 +1,14 @@
+{
+  "version": "0.1.0",
+  "releasedAt": "2026-11-30T13:06:38.379Z",
+  "minNode": ">=24",
+  "changelog": "CHANGELOG.md",
+  "notes": "docs/ops/release-notes-v0.1.0.md",
+  "artifacts": [
+    {
+      "name": "desktop/src-tauri/target/release/bundle/nsis/Pseudo Digital Life Project_0.1.0_x64-setup.exe",
+      "sha256": "47529a7047e64f6ac3e554935cbd5c7754f6dfd1f36c505c7d7c6c0c33accd5e",
+      "size": 34553044
+    }
+  ]
+}

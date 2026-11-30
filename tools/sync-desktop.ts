@@ -39,6 +39,15 @@ function runtime(root: string) {
   }
   return info;
 }
+function bundleVersion(root: string): string {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const conf = JSON.parse(readFileSync(join(root, "desktop/src-tauri/tauri.conf.json"), "utf8"));
+  const cargo = readFileSync(join(root, "desktop/src-tauri/Cargo.toml"), "utf8");
+  const cargoVersion = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+  if (pkg.version !== conf.version || pkg.version !== cargoVersion) throw new Error("package / Tauri / Cargo 版本不一致，拒绝打包");
+  return pkg.version;
+}
+
 function installProduction(stage: string) {
   // 固定命令、无动态 shell 参数；cwd 单独传递，包含空格的项目路径也可用。
   const args = ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"];
@@ -52,14 +61,16 @@ export function checkDesktopBundle(root = ROOT) {
   root = resolve(root);
   const app = join(root, "desktop/bundle-src/app");
   plainPath(app);
+  const version = bundleVersion(root);
   const expected = payload(root);
   if (!same(expected, payload(app))) throw new Error("打包快照与源码不一致，请运行 npm run desktop:sync");
   const manifest = JSON.parse(readFileSync(join(app, "bundle-manifest.json"), "utf8"));
+  if (manifest.version !== version) throw new Error("快照清单版本与 package / Tauri / Cargo 不一致");
   if (!same(expected, manifest.files)) throw new Error("快照清单与载荷不一致");
   if (!existsSync(join(app, "node_modules/.package-lock.json"))) throw new Error("快照缺少生产依赖");
   const allowed = new Set([...PAYLOAD, "node_modules", "bundle-manifest.json"]);
   for (const n of readdirSync(app)) if (!allowed.has(n)) throw new Error(`快照有未知内容：${n}`);
-  return { files: Object.keys(expected).length, version: manifest.version };
+  return { files: Object.keys(expected).length, version };
 }
 
 /** install 可替换仅用于临时夹具；正式入口始终运行 npm ci。 */
@@ -69,11 +80,7 @@ export function syncDesktopBundle(root = ROOT, install = installProduction, arch
   const app = join(base, "app");
   plainPath(app);
   const expected = payload(root);
-  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  const conf = JSON.parse(readFileSync(join(root, "desktop/src-tauri/tauri.conf.json"), "utf8"));
-  const cargo = readFileSync(join(root, "desktop/src-tauri/Cargo.toml"), "utf8");
-  const cargoVersion = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-  if (pkg.version !== conf.version || pkg.version !== cargoVersion) throw new Error("package / Tauri / Cargo 版本不一致，拒绝打包");
+  const version = bundleVersion(root);
   if (existsSync(app)) {
     // 历史快照只能含发布载荷；发现数据等意外目录时停下，不帮用户清理。
     const allowed = new Set([...PAYLOAD, "node_modules", "bundle-manifest.json"]);
@@ -91,7 +98,7 @@ export function syncDesktopBundle(root = ROOT, install = installProduction, arch
     }
     install(stage);
     if (!same(expected, payload(stage)) || !same(expected, payload(root))) throw new Error("同步期间源码发生变化或复制不一致，拒绝打包");
-    writeFileSync(join(stage, "bundle-manifest.json"), JSON.stringify({ version: pkg.version, files: expected }, null, 2) + "\n");
+    writeFileSync(join(stage, "bundle-manifest.json"), JSON.stringify({ version, files: expected }, null, 2) + "\n");
     if (!existsSync(join(stage, "node_modules/.package-lock.json"))) throw new Error("生产依赖未生成，拒绝替换快照");
     if (existsSync(app)) {
       if (archiveExisting) {

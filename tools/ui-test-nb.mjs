@@ -80,14 +80,12 @@ if (entries > 0) {
     const g = e && e.querySelector('.g');
     return !!g && /\\d{2}:\\d{2}/.test(g.textContent || '');
   })()`));
-  check("她的话有可识别记号（线主题青左边线 / 主流主题圆角卡）", await js(`(() => {
+  check("她的话有 Night Garden 圆角卡面记号", await js(`(() => {
     const her = document.querySelector('#nb-log .nb-e.her .nb-say');
     if (!her) return true;   // 库里只有用户消息时不算错
     const c = getComputedStyle(her);
-    const t = document.documentElement.getAttribute('data-theme');
-    // 主流两档她的记号是圆角实底卡面（四周 1px 卡边，不是青左边线）；线主题仍是青左边线 #0f7c74 = rgb(15, 124, 116)
-    if (t === 'daylight' || t === 'carbon') return c.borderTopLeftRadius !== '0px' && c.backgroundColor !== 'rgba(0, 0, 0, 0)';
-    return c.borderLeftColor.includes('15, 124, 116');
+    // 2026-11-28 起只剩 night 一档：她的消息是暖白圆角卡，不再是青左边线。
+    return c.borderTopLeftRadius !== '0px' && /255, 253, 248/.test(c.backgroundColor);
   })()`));
 } else skip("每条有页边时间戳", "空库");
 
@@ -117,27 +115,30 @@ const tableCase = await js(`(() => {
 if (!tableCase || !tableCase.has) skip("表格渲染成 <table>", "夹具里没有表格回答");
 else check("表格渲染成 <table>，不是一排竖线", tableCase.ok === true);
 
-// ②d 顶栏的 聊天 / 工作 chip：要显示当前档，点一下能切
+// ②d 顶栏的 聊天 / 工作 tab：2026-11-28 起旧 modechip 已撤下，表面 tab 同时切档位
 const chip = await js(`(async () => {
-  const b = document.getElementById("nb-modechip");
-  if (!b) return null;
-  const before = b.textContent.trim();
+  const work = document.getElementById("nb-surface-work");
+  const chat = document.getElementById("nb-surface-chat");
+  if (!work || !chat) return null;
   const m0 = await (await fetch('/api/mode')).json();
-  b.click();
+  work.click();
   await new Promise((r) => setTimeout(r, 900));
-  const after = b.textContent.trim();
   const m = await (await fetch('/api/mode')).json();
-  // 真 bug 的判据：接口里的 mode 没变（点了不生效），或者 chip 文字没跟着变
-  return { before, after, mode0: m0.mode, mode: m.mode, changed: m0.mode !== m.mode,
-    label: after === '工作' ? 'work' : after === '聊天' ? 'chat' : '?',
-    consistent: (after === '工作') === (m.mode === 'work') };
+  const selected = work.getAttribute('aria-selected') === 'true';
+  chat.click();
+  await new Promise((r) => setTimeout(r, 900));
+  const m2 = await (await fetch('/api/mode')).json();
+  // 真 bug 的判据：接口里的 mode 没变（点了只换表面），或者 tab 选中态和接口不一致
+  return { mode0: m0.mode, mode: m.mode, mode2: m2.mode, selected,
+    changed: m0.mode !== m.mode, consistent: selected === (m.mode === 'work'),
+    restored: m2.mode === 'chat' };
 })()`);
-if (!chip) check("顶栏有 聊天 / 工作 chip", false, "没有 chip");
+if (!chip) check("顶栏有 聊天 / 工作 tab", false, "没有 tab");
 else {
-  // 三件事分开断言：点得动、服务端真变了、chip 文字和接口一致
-  check("chip 点一下文字会变", chip.before !== chip.after, `${chip.before} → ${chip.after}`);
-  check("chip 切换真的写进配置（不是只改外观）", chip.changed === true, JSON.stringify(chip));
-  check("chip 文字与接口一致", chip.consistent === true, JSON.stringify(chip));
+  check("tab 点一下真的切表面", chip.selected === true, JSON.stringify(chip));
+  check("tab 切换真的写进档位（不是只换外观）", chip.changed === true, JSON.stringify(chip));
+  check("tab 选中态与接口一致", chip.consistent === true, JSON.stringify(chip));
+  check("切回聊天档位也跟着恢复", chip.restored === true, JSON.stringify(chip));
 }
 
 // ③ 切口签能开合
@@ -309,72 +310,33 @@ else check(
   railScroll ? ("面板 " + railScroll.panelH + "/" + railScroll.panelScroll + "px · 整页 " + railScroll.docScroll + "/" + railScroll.innerH + "px") : "?",
 );
 
-// ⑥d 主题能切：点一下立刻换（字号/侧栏宽/属性都变），并且存进配置
+// ⑥d 主题（2026-11-28 起只保留 Night Garden）：设置页只暴露一个按钮，
+// 点了属性与配置都落 night，底色是夜色、正文卡面是暖白圆角。旧四档按钮不该再出现。
 const themeSwitch = await js(`(async () => {
   const goCfg = document.querySelector('.nb-go[data-v="cfg"]');
   if (goCfg) goCfg.click();
-  // 2026-11-17 修：设置页 11-14 起整组铺开，.nb-jump 已是记忆详情的签；主题按钮直接在 #cf-theme 里等
-  for (let i = 0; i < 20; i++) { if (document.querySelector('#cf-theme [data-theme="hermes"]')) break; await new Promise((r) => setTimeout(r, 300)); }
-  const btn = document.querySelector('#cf-theme [data-theme="hermes"]');
-  if (!btn) return { why: 'no-hermes-btn' };
-  const before = getComputedStyle(document.body).fontSize;
+  for (let i = 0; i < 20; i++) { if (document.querySelector('#cf-theme [data-theme="night"]')) break; await new Promise((r) => setTimeout(r, 300)); }
+  const btn = document.querySelector('#cf-theme [data-theme="night"]');
+  if (!btn) return { why: 'no-night-btn' };
+  const opts = [...document.querySelectorAll('#cf-theme [data-theme]')].map((b) => b.getAttribute('data-theme'));
   btn.click();
   await new Promise((r) => setTimeout(r, 700));
   const ui = await (await fetch('/api/ui')).json();
-  const bg = getComputedStyle(document.body).backgroundColor;
+  const cin = document.querySelector('.nb-cin');
   return {
-    attr: document.documentElement.getAttribute('data-theme'),
-    before, after: getComputedStyle(document.body).fontSize, // 统一后两套同值，仅留作记录
-    bg, saved: ui.theme,
+    attr: document.documentElement.getAttribute('data-theme'), saved: ui.theme, opts,
+    bg: getComputedStyle(document.body).backgroundColor,
+    radius: cin ? getComputedStyle(cin).borderTopLeftRadius : 'none',
   };
 })()`);
-if (themeSwitch && themeSwitch.why) check("主题能切", false, themeSwitch.why);
+if (themeSwitch && themeSwitch.why) check("Night Garden 单主题", false, themeSwitch.why);
 else check(
-  "主题能切（立刻生效 + 存进配置）",
-  // 两套字号已统一（都 12.5），所以不再比字号 —— 比底色翻白 + 存进配置 + 属性
-  !!themeSwitch && themeSwitch.attr === 'hermes' && themeSwitch.saved === 'hermes' && /24[0-9]|25[0-9]/.test(themeSwitch.bg),
-  themeSwitch ? (`${themeSwitch.before} → ${themeSwitch.after} · 存 ${themeSwitch.saved}`) : "?",
+  "Night Garden 单主题（无旧按钮 + 立刻生效 + 存住 + 圆角卡面）",
+  !!themeSwitch && themeSwitch.attr === 'night' && themeSwitch.saved === 'night'
+    && themeSwitch.opts.length === 1 && themeSwitch.opts[0] === 'night'
+    && /13, 23, 20/.test(themeSwitch.bg) && themeSwitch.radius !== '0px',
+  JSON.stringify(themeSwitch),
 );
-
-// ⑥d2 主流风格两档（2026-11-17）：daylight 暖白 / carbon 深灰。
-// 比三样：属性与配置存住、底色是对的、输入区是圆角卡面（新语汇的签名，ledger/hermes 是直角细线）。
-// 验完切回 ledger，后面的断言仍在默认主题下跑。
-const softSwitch = await js(`(async () => {
-  const out = [];
-  for (const name of ['daylight', 'carbon']) {
-    const btn = document.querySelector('#cf-theme [data-theme="' + name + '"]');
-    if (!btn) { out.push({ name, why: 'no-btn' }); continue; }
-    btn.click();
-    await new Promise((r) => setTimeout(r, 500));
-    const ui = await (await fetch('/api/ui')).json();
-    const cin = document.querySelector('.nb-cin');
-    // 回归（2026-11-17 变量泄漏）：未选中按钮必须全部跟随当前主题。
-    // 主题按钮自己带 data-theme 属性，变量块若不带 html 前缀会命中按钮本身 → 跨主题反色 / 深底黑字。
-    const pills = [...document.querySelectorAll('#cf-theme .nb-opt:not(.on), #cf-shell .nb-opt:not(.on)')]
-      .map((b) => { const c = getComputedStyle(b); return c.color + '|' + c.backgroundColor; });
-    out.push({
-      name, attr: document.documentElement.getAttribute('data-theme'), saved: ui.theme,
-      bg: getComputedStyle(document.body).backgroundColor,
-      radius: cin ? getComputedStyle(cin).borderTopLeftRadius : 'none',
-      pillUniform: new Set(pills).size === 1, pills: pills.length,
-    });
-  }
-  const back = document.querySelector('#cf-theme [data-theme="ledger"]');
-  if (back) back.click();
-  await new Promise((r) => setTimeout(r, 300));
-  return out;
-})()`);
-for (const s of (softSwitch || [])) {
-  if (s.why) check(`主流主题 ${s.name} 能切`, false, s.why);
-  else check(
-    `主流主题 ${s.name}（立刻生效 + 存住 + 圆角卡面）`,
-    s.attr === s.name && s.saved === s.name
-      && (s.name === 'daylight' ? /247, 246, 243/ : /27, 28, 30/).test(s.bg)
-      && s.radius !== '0px' && s.radius !== 'none'
-      && s.pillUniform === true && s.pills >= 4,
-    `${s.bg} · 圆角 ${s.radius} · 存 ${s.saved} · 未选中按钮同色 ${s.pillUniform}`,
-  );
-}
 
 // ⑥d3 陪伴视图（2026-11-17 晚回滚后口径）：人物按整个陪伴区定尺寸——画布铺满舞台（不让位），
 // 开关干净。输入条浮在人物下半身之上是 owner 选定的此前效果，不再断言「不遮」。
@@ -388,8 +350,11 @@ const cpFit = await js(`(async () => {
   const cv = st && st.querySelector('canvas');
   if (!st || !cv) { t.click(); return { why: 'no-canvas' }; }
   const sr = st.getBoundingClientRect(), cr = cv.getBoundingClientRect();
-  const out = { stageH: Math.round(sr.height), canvasH: Math.round(cr.height), stageBottom: Math.round(sr.bottom) };
-  t.click();
+  const out = { stageH: Math.round(sr.height), canvasH: Math.round(cr.height), stageBottom: Math.round(sr.bottom),
+    selected: t.getAttribute('aria-selected') === 'true' };
+  // 2026-11-28 起三个表面是 tab：点「聊天」退出陪伴，再点同一个陪伴 tab 不会关闭。
+  const chat = document.getElementById('nb-surface-chat');
+  if (chat) chat.click();
   await new Promise((r) => setTimeout(r, 400));
   out.off = !document.querySelector('.nb').classList.contains('companion-on');
   return out;
@@ -397,9 +362,66 @@ const cpFit = await js(`(async () => {
 if (cpFit && cpFit.why) check("陪伴视图能开", false, cpFit.why);
 else check(
   "陪伴：画布铺满舞台（人物按整个陪伴区定尺寸）+ 开关干净",
-  !!cpFit && Math.abs(cpFit.canvasH - cpFit.stageH) <= 2 && cpFit.off === true,
+  !!cpFit && Math.abs(cpFit.canvasH - cpFit.stageH) <= 2 && cpFit.selected === true && cpFit.off === true,
   JSON.stringify(cpFit),
 );
+
+// ⑥d4 字幕切换（2026-11-30 用户实测）：夜色玻璃的优先级更高，必须真点一下看计算样式。
+const subToggle = await js(`(async () => {
+  const t = document.getElementById('nb-companion-toggle');
+  const sub = document.getElementById('cp-sub');
+  if (!t || !sub) return { why: 'no-toggle' };
+  t.click();
+  await new Promise((r) => setTimeout(r, 500));
+  const b = document.querySelector('.cp-bubble');
+  if (!b) { document.getElementById('nb-surface-chat').click(); return { why: 'no-bubble' }; }
+  const before = getComputedStyle(b).backgroundColor;
+  sub.click();
+  await new Promise((r) => setTimeout(r, 200));
+  const after = getComputedStyle(b).backgroundColor;
+  const blur = getComputedStyle(b).backdropFilter || getComputedStyle(b).webkitBackdropFilter;
+  sub.click();  // 还原玻璃卡片，别把用户下次进来的状态改掉
+  document.getElementById('nb-surface-chat').click();
+  await new Promise((r) => setTimeout(r, 300));
+  return { before, after, blur };
+})()`);
+check("点「字幕」气泡真的透明（夜色优先级覆盖）",
+  !!subToggle && !subToggle.why && /rgba\(0, 0, 0, 0\)|transparent/.test(subToggle.after)
+    && (!subToggle.blur || subToggle.blur === 'none'), JSON.stringify(subToggle));
+
+// ⑥d5 设置按钮悬浮（2026-11-30）：真把鼠标移上去，不能只看 CSS 字符串。
+const hoverStyle = await (async () => {
+  const pos = await js(`(async () => {
+    const g = document.querySelector('.nb-go[data-v="cfg"]');
+    if (g) g.click();
+    let nav = [...document.querySelectorAll('.cf-navitem')].find((e) => e.textContent.includes('手脚'));
+    for (let i = 0; i < 20 && !nav; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      nav = [...document.querySelectorAll('.cf-navitem')].find((e) => e.textContent.includes('手脚'));
+    }
+    if (nav) nav.click();
+    let b = document.getElementById('cf-wauto');
+    for (let i = 0; i < 20 && !(b && b.getBoundingClientRect().width > 0); i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      b = document.getElementById('cf-wauto');
+    }
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`);
+  if (!pos) return null;
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: pos.x, y: pos.y });
+  await new Promise((r) => setTimeout(r, 200));
+  const style = await js(`(() => {
+    const c = getComputedStyle(document.getElementById('cf-wauto'));
+    return { bg: c.backgroundColor, color: c.color };
+  })()`);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+  return style;
+})();
+check("设置按钮悬浮在夜色下是浅底深字（不是黑底黑字）",
+  !!hoverStyle && /rgba\(32, 39, 35, 0\.\d+\)/.test(hoverStyle.bg)
+    && /rgb\(32, 39, 35\)/.test(hoverStyle.color), JSON.stringify(hoverStyle));
 
 // ⑥f 键盘可达性（a11y 审计 P1）：左栏/日期/切口签要能 Tab 进去，Enter 能触发
 const kb = await js(`(async () => {

@@ -268,6 +268,7 @@ export async function runSample(deps: SampleDeps): Promise<SampleReport> {
   if (candidates.length && deps.judge) {
     try {
       const r = await deps.judge(candidates);
+      assertCompleteVerdicts(r.verdicts, candidates.length);
       verdicts = r.verdicts;
       report.tokenCost = r.tokens;
       report.judged = true;
@@ -338,6 +339,14 @@ export async function runSample(deps: SampleDeps): Promise<SampleReport> {
 
 // ─── 判定器（LLM 版，CLI 注入用；测试注入假 judge）────────────────────────────────
 
+function assertCompleteVerdicts(verdicts: readonly Verdict[], expect: number): void {
+  const idxs = verdicts.map((v) => v.idx);
+  const unique = new Set(idxs);
+  if (idxs.length !== expect || unique.size !== expect || idxs.some((i) => i < 0 || i >= expect)) {
+    throw new Error(`E_PERCEIVE_INCOMPLETE: 判定必须恰好覆盖 ${expect} 个候选`);
+  }
+}
+
 /** 解析判定输出：剥围栏、截 [..]、逐条校验。解析不出就抛（E_PERCEIVE_PARSE） */
 export function parseVerdicts(raw: string, expect: number): Verdict[] {
   const s = raw.replace(/```(?:json)?/g, "");
@@ -355,6 +364,7 @@ export function parseVerdicts(raw: string, expect: number): Verdict[] {
     if (verdict !== "notable" && verdict !== "trivial" && verdict !== "odd") continue;
     out.push({ idx, verdict, reason: String(v.reason ?? "").slice(0, 200) });
   }
+  assertCompleteVerdicts(out, expect);
   return out;
 }
 

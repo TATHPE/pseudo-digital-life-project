@@ -5,6 +5,15 @@ import { readFileSync } from "node:fs";
 // 2026-11-11 小补全：四组已实现但漏接的接口接进记录本。
 // 照 k2j5bf1.test.ts 的惯例做源码断言——后端 HTTP 行为另有 web.test.ts 真发请求覆盖。
 const NB = readFileSync(new URL("../src/web/ui/notebook.js", import.meta.url), "utf8");
+const TPL = readFileSync(new URL("../src/web/notebook.ts", import.meta.url), "utf8");
+
+// 2026-11-30：CSS 优先级 bug 不能靠「文件里出现某个字符串」糊弄过去。
+// 去掉注释后按选择器取真实规则，并核对声明顺序（相同优先级后来者胜、更高优先级要显式覆盖）。
+function cssCode(): string { return TPL.replace(/\/\*[\s\S]*?\*\//g, ""); }
+function cssRuleAt(css: string, selector: string): { rule: string; at: number } {
+  const at = css.indexOf(selector + "{");
+  return { rule: at < 0 ? "" : css.slice(at, css.indexOf("}", at) + 1), at };
+}
 
 test("会话详情补全 close / rename / interrupt 三个动作", () => {
   assert.ok(NB.includes('id="nb-close"'), "要有关闭会话按钮");
@@ -193,14 +202,14 @@ test("设置页收成 5 组，且每一节都被分组表覆盖（2026-11-14 重
   for (const t of listed) assert.ok(secs.includes(t), `分组表里的「${t}」没有对应的实现`);
 });
 
-test("外壳真的有两种形态，且系统页有六块（2026-11-14）", () => {
+test("外壳只保留三栏记录本，且系统页有六块", () => {
   const UI = readFileSync(new URL("../src/web/ui/notebook.js", import.meta.url), "utf8");
   const TPL = readFileSync(new URL("../src/web/notebook.ts", import.meta.url), "utf8");
-  // ui.shell 以前 API 读写得通，但没有任何消费方；现在 classic = 单栏专注
   assert.ok(UI.includes("function applyShell"), "要有应用外壳的函数");
-  assert.ok(UI.includes("data-shellv"), "设置里要有切换外壳的按钮");
-  assert.ok(TPL.includes('data-shell="classic"'), "classic 外壳要有样式落点");
-  assert.ok(TPL.includes('id="nb-navtoggle"'), "单栏下要有一个唤回导航的入口，不能把人困住");
+  assert.ok(UI.includes("removeAttribute('data-shell')"), "旧 classic 属性要移除");
+  assert.ok(UI.includes('data-shellv="notebook"'), "设置里只保留三栏记录本");
+  assert.ok(!UI.includes('data-shellv="classic"') && !TPL.includes('data-shell="classic"'), "专注单栏入口与样式要删除");
+  assert.ok(TPL.includes('id="nb-navtoggle"'), "窄屏仍要有唤回导航的入口");
   // 后端早就有、界面一直没有入口的六块
   assert.ok(TPL.includes('data-v="sys"'), "左栏要有「系统」");
   assert.ok(UI.includes("function sysView"), "要有系统页");
@@ -400,13 +409,61 @@ test("Night Garden：聊天 / 工作 / 陪伴是三个显式表面，抽屉状�
   assert.ok(NB.includes('data-pfile="\' + esc(f) + \'" aria-pressed="'), "人格块切换要暴露 aria-pressed");
 });
 
+test("Night Garden：顶栏是唯一表面 / 策略切换入口", () => {
+  const TPL = readFileSync(new URL("../src/web/notebook.ts", import.meta.url), "utf8");
+  assert.ok(!TPL.includes("nb-modechip") && !NB.includes("nb-modechip"), "重复策略徽标要整体删除");
+  const surface = NB.slice(NB.indexOf("function setSurface"), NB.indexOf("var inspectorToggle"));
+  assert.ok(surface.includes("setMode('work')") && surface.includes("setMode('chat')"), "聊天 / 工作 tab 同时切表面与策略");
+  assert.ok(surface.includes("if (s === 'companion') { go('chat'); companionOn();"), "陪伴只换表面，不改策略");
+  assert.ok(NB.includes("go(turnMode === 'work' ? 'work' : 'chat')"), "自动判定仍按真实轮次进入对应表面");
+  assert.ok(!TPL.includes('data-v="chat"'), "左栏不再重复聊天入口");
+});
+
+test("时间轴首屏只加载 200 条，更早记录按 before 游标分页", () => {
+  assert.ok(NB.includes("fetch('/api/timeline?limit=200')"), "首屏不能全量读取 inbox");
+  assert.ok(NB.includes("new URLSearchParams({ limit:'200', before:before })"), "更早记录必须带 before 游标");
+  assert.ok(NB.includes("nb-timeline-more") && NB.includes("function loadOlderTimeline"), "前端要有明确的加载更早入口");
+});
+
 test("Night Garden：设置页只暴露单一主题，旧主题按钮与视觉分支移除", () => {
   const TPL = readFileSync(new URL("../src/web/notebook.ts", import.meta.url), "utf8");
   assert.ok(NB.includes("var UI_THEMES = ['night'];"), "前端主题清单只留 night");
-  assert.ok(NB.includes("Night Garden · 夜生花园") && NB.includes("旧主题配置值会自动回退 night"), "设置页说明单主题与兼容回退");
+  assert.ok(NB.includes("Night Garden · 夜生花园") && NB.includes("旧主题回退 night，旧 classic 回退 notebook"), "设置页说明单主题、单外壳与兼容回退");
   assert.ok(!NB.includes("data-theme=\"ledger\"") && !NB.includes("data-theme=\"hermes\"") && !NB.includes("data-theme=\"daylight\"") && !NB.includes("data-theme=\"carbon\""), "旧四档按钮不能再出现");
   assert.ok(!TPL.includes('html[data-theme="hermes"]') && !TPL.includes('html[data-theme="daylight"]') && !TPL.includes('html[data-theme="carbon"]'), "旧主题专用 CSS 要删除");
   assert.ok(TPL.includes("--void:#0d1714") && TPL.includes("--surface:#f2efe6"), "Night Garden 变量应收敛到根 token");
+});
+
+test("夜色点「字幕」真的透明：纯字幕规则必须盖住更具体的夜色玻璃", () => {
+  const css = cssCode();
+  const glass = cssRuleAt(css, 'html[data-theme="night"] .nb.companion-on .cp-bubble');
+  const sub = cssRuleAt(css, 'html[data-theme="night"] .nb.companion-on.sub-mode .cp-bubble');
+  assert.ok(glass.rule && sub.rule, "夜色玻璃与普通字幕两套规则都要在代码里");
+  assert.ok(sub.at > glass.at, "夜色玻璃写在后面会盖掉 .sub-mode，字幕切换就成了摆设");
+  assert.match(sub.rule, /background:none/, "纯字幕不能留卡片底色");
+  assert.match(sub.rule, /backdrop-filter:none/, "纯字幕不能留毛玻璃");
+  assert.match(sub.rule, /box-shadow:none/, "纯字幕不能留卡片投影");
+
+  const glassInput = cssRuleAt(css, 'html[data-theme="night"] .nb.companion-on .cp-input');
+  const subInput = cssRuleAt(css, 'html[data-theme="night"] .nb.companion-on.sub-mode .cp-input');
+  assert.ok(glassInput.rule && subInput.rule && subInput.at > glassInput.at,
+    "输入框也要跟着透明，否则字幕模式下只剩输入框还是黑玻璃");
+  assert.match(subInput.rule, /background:rgba\(8,18,30,\.34\)/, "输入框只能留很淡的底");
+  assert.ok(NB.includes("nb.classList.toggle('sub-mode', CP_SUB)"), "按钮仍要真的切 .sub-mode");
+});
+
+test("夜色设置按钮悬浮是浅底亮字，不是黑底黑字", () => {
+  const css = cssCode();
+  const generic = cssRuleAt(css, ".nb-btn:hover");
+  const night = cssRuleAt(css, 'html[data-theme="night"] .nb-btn:hover');
+  assert.ok(generic.rule && night.rule, "夜色下必须显式覆盖通用 hover");
+  assert.ok(night.at > generic.at, "覆盖规则要写在通用规则之后");
+  assert.ok(!/background:var\(--ink\)/.test(night.rule),
+    "夜色 .nb-page 把 --ink 改成了深色，用它做悬浮底色就是黑底黑字");
+  assert.match(night.rule, /background:var\(--tint3\)/, "悬浮底色要用浅色 token");
+  assert.match(night.rule, /color:var\(--ink\)/, "悬浮文字仍用 ink，浅底上可读");
+  assert.match(cssRuleAt(css, 'html[data-theme="night"] .nb-btn.danger:hover').rule,
+    /color:#fff4f2/, "危险按钮在夜色里也不能深底深字");
 });
 
 test("Night Garden：记忆生态读数来自真实汇总与趋势，不编历史权重", () => {

@@ -45,6 +45,21 @@ test("C-1 clear：删掉后 get 返回 undefined、list 里也没有，重复删
   assert.equal(s.clear("openai"), false, "从没设置过也不报错");
 });
 
+test("壳注入的旧环境密钥不能压住面板 set/clear", () => {
+  const name = "JJ_SECRET_DEEPSEEK";
+  const old = process.env[name];
+  process.env[name] = "sk-shell-old-000000000000";
+  try {
+    const s = createStore(mkdtempSync(join(tmpdir(), "jj-auth-env-")));
+    s.set("deepseek", "sk-panel-new-111111111111");
+    assert.equal(s.get("deepseek"), "sk-panel-new-111111111111");
+    s.clear("deepseek");
+    assert.equal(s.get("deepseek"), undefined, "清除后旧环境值必须失效");
+  } finally {
+    if (old === undefined) delete process.env[name]; else process.env[name] = old;
+  }
+});
+
 test("C-1 clear 之后还能重新 set（不是一次性的破坏）", () => {
   const s = createStore(mkdtempSync(join(tmpdir(), "jj-auth4-")));
   s.set("deepseek", "sk-old-000000000000");

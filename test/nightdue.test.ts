@@ -7,11 +7,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb } from "../src/db.ts";
 import { dueInfo, kickNightIfDue, nightRunning } from "../src/nightdue.ts";
+import { runNightCli } from "../src/cli/night.ts";
 
 const writeNight = (db: ReturnType<typeof openDb>["db"], ts: string) =>
   db.prepare("INSERT INTO events(ts,kind,actor,target,payload,ok) VALUES(?,'night','system','nightly','{}',1)").run(ts);
@@ -71,6 +72,16 @@ test("kick：到期才起，且在跑的时候不会起第二个（同一批事�
     await new Promise((r) => setTimeout(r, 120));
     assert.equal(calls, 1, "只跑了一次");
     assert.equal(nightRunning(), false, "跑完释放");
+  } finally { try { rmSync(home, { recursive: true, force: true }); } catch { /* ignore */ } }
+});
+
+test("HTTP / CLI / 自动共用租约：已有 night 锁时不再推进状态", async () => {
+  const home = mkdtempSync(join(tmpdir(), "jj-night-lock-"));
+  try {
+    writeFileSync(join(home, ".night.lock"), new Date().toISOString());
+    const code = await runNightCli({ home, dbFile: join(home, "memory.db"), inbox: join(home, "inbox"), dryRun: true });
+    assert.equal(code, 75, "忙碌入口返回临时失败，不执行 advance");
+    assert.equal(existsSync(join(home, "memory.db")), false, "被锁挡下时连数据库都不该打开");
   } finally { try { rmSync(home, { recursive: true, force: true }); } catch { /* ignore */ } }
 });
 

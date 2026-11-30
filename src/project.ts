@@ -152,29 +152,37 @@ export function searchProject(pattern: string, o: { glob?: string; limit?: numbe
   const limit = Math.max(1, Math.min(200, o.limit ?? 40));
   const globRe = o.glob ? new RegExp(o.glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").split("*").join(".*") + "$") : null;
   const out: Match[] = [];
+  const visited = new Set<string>();
 
   const walk = (dir: string): void => {
     if (out.length >= limit) return;
-    let names: string[] = [];
-    try { names = readdirSync(dir); } catch { return; }
-    for (const name of names) {
+    let realDir: string;
+    try { realDir = realpathish(dir); } catch { return; }
+    if (!withinRoots(realDir, o.env) || visited.has(realDir)) return;
+    visited.add(realDir);
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
       if (out.length >= limit) return;
-      const abs = join(dir, name);
-      let st;
-      try { st = statSync(abs); } catch { continue; }
-      if (st.isDirectory()) {
+      if (entry.isSymbolicLink()) continue;
+      const abs = join(dir, entry.name);
+      try { if (!withinRoots(abs, o.env)) continue; } catch { continue; }
+      if (entry.isDirectory()) {
         const rel = relative(projectHome(o.env), abs).split("\\").join("/");
         if (DENY_SEGMENTS.some((s) => (rel + "/").includes(s))) continue;
         walk(abs);
         continue;
       }
+      if (!entry.isFile()) continue;
+      let st;
+      try { st = statSync(abs); } catch { continue; }
       if (st.size > 512 * 1024) continue;
       try { denyCheck(abs, projectHome(o.env)); } catch { continue; }
       const rel = relative(projectHome(o.env), abs).split("\\").join("/");
       if (globRe && !globRe.test(rel)) continue;
       let text: string;
       try { text = readFileSync(abs, "utf8"); } catch { continue; }
-      if (text.includes(String.fromCharCode(0))) continue;   // 二进制跳过
+      if (text.includes(String.fromCharCode(0))) continue;
       const lines = text.split(String.fromCharCode(10));
       for (let i = 0; i < lines.length && out.length < limit; i++) {
         if (re.test(lines[i]!)) out.push({ path: rel, line: i + 1, text: lines[i]!.slice(0, 200) });

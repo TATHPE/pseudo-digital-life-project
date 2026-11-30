@@ -107,11 +107,11 @@ export async function recallForBrief(
   const poolHits = (await search(db, embedder, query, { k: poolK })).hits;
 
   // 敏感度、层、种类都从库里现取——别猜（契约层在 P10 里也不能被显示成叙事）
-  const metaById = new Map<number, { layer: "narrative" | "contract"; kind: string; sensitivity?: string; taint?: string; quote?: string | null; createdAt?: string }>();
+  const metaById = new Map<number, { layer: "narrative" | "contract"; kind: string; sensitivity?: string; taint?: string; quote?: string | null; createdAt?: string; eraseStage?: number }>();
   if (poolHits.length) {
     const got = db.prepare(
-      `SELECT id, layer, kind, sensitivity, taint, quote, created_at FROM memories WHERE id IN (SELECT value FROM json_each(?))`,
-    ).all(JSON.stringify(poolHits.map((h) => h.id))) as Array<{ id: number; layer: string; kind: string; sensitivity?: string; taint?: string; quote?: string | null; created_at?: string }>;
+      `SELECT id, layer, kind, sensitivity, taint, quote, created_at, erase_stage FROM memories WHERE id IN (SELECT value FROM json_each(?))`,
+    ).all(JSON.stringify(poolHits.map((h) => h.id))) as Array<{ id: number; layer: string; kind: string; sensitivity?: string; taint?: string; quote?: string | null; created_at?: string; erase_stage?: number }>;
     for (const g of got) {
       metaById.set(Number(g.id), {
         layer: g.layer === "contract" ? "contract" : "narrative", kind: g.kind,
@@ -119,6 +119,7 @@ export async function recallForBrief(
         ...(g.taint ? { taint: g.taint } : {}),
         ...(g.quote ? { quote: g.quote } : {}),
         ...(g.created_at ? { createdAt: g.created_at } : {}),
+        ...(g.erase_stage ? { eraseStage: Number(g.erase_stage) } : {}),
       });
     }
   }
@@ -160,6 +161,7 @@ export async function recallForBrief(
       sensitivity: "shareable", source: "memory",
       ...(m.quote ? { quote: m.quote } : {}),
       ...(m.createdAt ? { createdAt: m.createdAt } : {}),
+      ...(h.eraseStage ? { eraseStage: h.eraseStage } : {}),
     });
   }
 
@@ -178,6 +180,7 @@ export async function recallForBrief(
         sensitivity: "shareable", source: "memory",
         ...(h.quote ? { quote: h.quote } : {}),
         ...(h.createdAt ? { createdAt: h.createdAt } : {}),
+        ...(h.eraseStage ? { eraseStage: h.eraseStage } : {}),
         ...(h.viaLink ? { viaLink: h.viaLink } : {}),
       });
     }

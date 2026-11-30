@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readProjectFile, listProject, searchProject } from "../src/project.ts";
@@ -64,6 +64,17 @@ test("K-1 搜索：非法正则回落成字面量（搜 foo( 不该报错）", (
   assert.ok(hits.every((h) => h.path.endsWith(".ts")));
   const docHits = searchProject("文档", { env });
   assert.ok(docHits.some((h) => h.path === "docs/ops/22-x.md"), "docs/ 也要能搜到");
+});
+
+test("K-1 搜索：项目内 junction/symlink 不能逃到根外", () => {
+  const { root, env } = fixture();
+  const outside = mkdtempSync(join(tmpdir(), "jj-proj-outside-"));
+  writeFileSync(join(outside, "leak.ts"), "OUTSIDE_PRIVATE_MARKER");
+  try {
+    symlinkSync(outside, join(root, "src", "leak"), process.platform === "win32" ? "junction" : "dir");
+  } catch { return; }
+  const hits = searchProject("OUTSIDE_PRIVATE_MARKER", { env });
+  assert.equal(hits.length, 0, "搜索不能跟随链接读项目外文件");
 });
 
 test("K-1/H-7 出网闸：云端表达模型 + 未批 → 拒（返回 E_NEEDS_EGRESS，带路径）", async () => {

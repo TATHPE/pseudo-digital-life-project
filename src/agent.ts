@@ -75,6 +75,8 @@ export interface AgentDeps {
    * 「我跑了 npm test，结果 25/30 通过」这种编造（2026-11-07 探针实测）。
    */
   noTools?: boolean;
+  /** 本轮实际允许的工具；schema 与执行侧共用，防止模型硬报被藏掉的名字。 */
+  allowTool?: (name: string) => boolean;
 }
 
 type Msg =
@@ -89,7 +91,7 @@ export async function* runAgent(deps: AgentDeps, system: string, user: string): 
   const guards = deps.guards !== false && !deps.noTools;
   const cap = deps.maxToolChars ?? 4000;
   const messages: Msg[] = [{ role: "system", content: system }, { role: "user", content: user }];
-  const schema = deps.noTools ? [] : deps.tools.schema();
+  const schema = deps.noTools ? [] : deps.tools.schema(deps.allowTool);
   const guard = newGuard();
 
   // C-2：像任务就先讨一个步骤清单（只讨一次）
@@ -172,9 +174,14 @@ export async function* runAgent(deps: AgentDeps, system: string, user: string): 
       let out = "";
       let ok = false;
       try {
-        const res = await deps.tools.run(c.name, args);
-        ok = res.ok;
-        out = res.output;
+        if (deps.allowTool && !deps.allowTool(c.name)) {
+          ok = false;
+          out = `E_TOOL_DENIED: ${c.name} 不允许在这一轮使用`;
+        } else {
+          const res = await deps.tools.run(c.name, args);
+          ok = res.ok;
+          out = res.output;
+        }
       } catch (e) {
         // 工具自己炸了也要**回一条 tool 消息** —— 少一条就是 400（实测踩到）
         ok = false;

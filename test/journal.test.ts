@@ -47,6 +47,18 @@ test("非尾行的坏行算 corruption（真问题，不能静默）", () => {
   assert.equal(r.events.length, 2);
 });
 
+test("最近记录分页：limit 从新文件尾部读，before 严格排除边界", () => {
+  const dir = mk();
+  for (let i = 0; i < 5; i++) {
+    appendEvent(dir, { v: 1, id: newEventId(), ts: new Date(2026, 9, 27, 10, i).toISOString(),
+      kind: "utterance", actor: "user", payload: { text: `第 ${i} 句` } });
+  }
+  const recent = readEvents(dir, { limit: 2 });
+  assert.deepEqual(recent.events.map((e) => (e.payload as any).text), ["第 3 句", "第 4 句"]);
+  const older = readEvents(dir, { limit: 2, before: new Date(2026, 9, 27, 10, 3).toISOString() });
+  assert.deepEqual(older.events.map((e) => (e.payload as any).text), ["第 1 句", "第 2 句"]);
+});
+
 test("跨文件按 ts 归并", () => {
   const dir = mk();
   const e = (ts: string): Event => ({ v: 1, id: newEventId(), ts, kind: "utterance", actor: "user", payload: {} });

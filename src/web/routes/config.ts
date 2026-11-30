@@ -9,7 +9,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
-import { readFileConfig, writeFileConfig, resolveConfig, configSources, normalizeAgentName, normalizeTheme, UI_THEMES } from "../../configfile.ts";
+import { readFileConfig, writeFileConfig, resolveConfig, configSources, normalizeAgentName, normalizeTheme, normalizeShell, UI_THEMES, UI_SHELLS } from "../../configfile.ts";
 import { ttsPatch, visionPatch, cfgGroupsPatch, rawPatch, rawView } from "../../config-custom.ts";
 import { lastPreflight, preflight } from "../../preflight.ts";
 import { capabilities, type Capabilities } from "../../capabilities.ts";
@@ -91,8 +91,8 @@ export async function handleConfig(ctx: ConfigCtx): Promise<boolean> {
           splash: boot.splashMode(ui),
           theme: normalizeTheme(ui.theme),
           modes: boot.SPLASH_MODES,
-          shell: ui.shell === "classic" ? "classic" : "notebook",
-          shells: ["classic", "notebook"],
+          shell: normalizeShell(ui.shell),
+          shells: [...UI_SHELLS],
           // 两个状态分开报，别把「配置开了」谎报成「正在跑」（2026-11-15 决策 2）
           // 「正在跑」只认运行期信号：配置驱动的启动没有 --beat，认 argv 会报反
           beat: ui.beat === true,
@@ -128,8 +128,8 @@ export async function handleConfig(ctx: ConfigCtx): Promise<boolean> {
         }
         if (body.shell !== undefined) {
           const v = String(body.shell ?? "");
-          if (v !== "classic" && v !== "notebook") {
-            json(res, 400, { error: "E_BAD_SHELL", why: "只能是 classic / notebook" });
+          if (!UI_SHELLS.includes(v)) {
+            json(res, 400, { error: "E_BAD_SHELL", why: "只能是 " + UI_SHELLS.join(" / ") });
             return true;
           }
           patch.shell = v;
@@ -305,7 +305,7 @@ export async function handleConfig(ctx: ConfigCtx): Promise<boolean> {
         // 搬迁是可选的：默认不搬（安全），搬的时候先复制、核对文件数
         let report = null as null | { ok: boolean; files: number; why?: string; to: string };
         if (body.move) {
-          const m = dd.moveData(deps.home, v.root);
+          const m = await dd.moveData(deps.home, v.root);
           report = { ok: m.ok, files: m.files, to: m.to, ...(m.why ? { why: m.why } : {}) };
           if (!m.ok) { json(res, 500, { error: m.why ?? "E_MOVE_FAILED", moved: report }); return true; }
         }
@@ -324,9 +324,8 @@ export async function handleConfig(ctx: ConfigCtx): Promise<boolean> {
         const ts = now().toISOString().replace(/[:.]/g, "-");
         const backup = join(dirname(deps.home), "backup-" + ts);
         try {
-          const { cpSync } = await import("node:fs");
-          cpSync(deps.home, backup, { recursive: true });
-        } catch (e) { json(res, 500, { error: "E_BACKUP_FAILED", why: String((e as Error).message) }); return true; }
+          await dd.backupData(deps.home, backup);
+        } catch (e) { json(res, 500, { error: "E_BACKUP_FAILED", why: String((e as Error).message).slice(0, 200) }); return true; }
         try { dd.markWipe(deps.home, backup); }
         catch (e) { json(res, 500, { error: "E_WIPE_MARK_FAILED", why: String((e as Error).message), backup }); return true; }
         json(res, 200, { ok: true, backup, needsRestart: true });

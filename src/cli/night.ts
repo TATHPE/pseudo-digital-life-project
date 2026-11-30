@@ -17,6 +17,7 @@ import { makeToolExtractor, NIGHT_TOOLS, type ToolTrace } from "../nightagent.ts
 import { loadPolicy } from "../policy.ts";
 import { createStore, type Provider } from "../auth.ts";
 import { preflight, describeSkip } from "../preflight.ts";
+import { claimLock, releaseLock } from "../filelock.ts";
 
 export interface NightOptions {
   home: string;
@@ -36,7 +37,7 @@ function keysForScore(): Record<string, string> {
   return {};
 }
 
-export async function runNightCli(opts: NightOptions): Promise<number> {
+async function runNightCliInner(opts: NightOptions): Promise<number> {
   const now = opts.now ?? new Date();
   const cfg = resolveConfig(opts.home);
   // 前置检查：本地整理模型在不在。
@@ -181,6 +182,17 @@ export async function runNightCli(opts: NightOptions): Promise<number> {
     console.log(JSON.stringify({ dryRun: true, scanned: report.scanned, candidates: report.candidates, ...(opts.verbose ? { notes: report.notes } : {}) }, null, 2));
   }
   return 0;
+}
+
+/** 自动、HTTP、CLI 共用的跨进程租约；重复入口不推进状态。 */
+export async function runNightCli(opts: NightOptions): Promise<number> {
+  const lock = join(opts.home, ".night.lock");
+  if (!claimLock(lock, opts.now ?? new Date())) {
+    console.error("[night] 另一进程正在整理，本轮跳过");
+    return 75;
+  }
+  try { return await runNightCliInner(opts); }
+  finally { releaseLock(lock); }
 }
 
 export const paths = (home: string) => ({

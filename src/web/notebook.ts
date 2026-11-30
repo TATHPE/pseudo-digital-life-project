@@ -118,24 +118,12 @@ body{background:var(--void);color:var(--ink);font:12.5px/1.75 var(--sans);
 .nb-crumb i{color:var(--dim2);font-style:normal;margin:0 6px}
 .nb-dot{width:5px;height:5px;background:var(--cyan);border-radius:50%;display:inline-block;margin-right:7px;vertical-align:1px}
 .nb-main{display:grid;grid-template-columns:var(--rail) minmax(0,1fr) auto;min-height:0;flex:1}
-/* ===== 外壳（2026-11-14）：ui.shell 以前只存不用，现在真的有第二种形态 =====
-   classic = 单栏专注：收起左侧索引与右侧切口签，只留内容；顶栏的「≡」把导航临时叫回来。
-   不复活那套已删的旧面板（2026-11-05 的决定），同一套记录本，只是收边。 */
+/* 外壳只保留三栏记录本；导航按钮仅用于窄屏离屏抽屉。 */
 .nb-navtoggle{display:none;align-items:center;justify-content:center;width:26px;height:24px;margin-right:8px;
   background:none;border:1px solid var(--line-dim);border-radius:6px;color:var(--dim);cursor:pointer;
   font:13px/1 var(--sans);padding:0}
 .nb-navtoggle:hover{color:var(--ink);border-color:var(--line)}
 .nb-navtoggle svg,.nb-inspector-close svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-[data-shell="classic"] .nb-navtoggle{display:inline-flex}
-[data-shell="classic"] .nb-index{display:none}
-[data-shell="classic"] .nb-tabs{display:none}
-[data-shell="classic"] .nb-main{grid-template-columns:minmax(0,1fr)}
-[data-shell="classic"] #nb-composer{left:0 !important;right:0 !important}
-[data-shell="classic"] .nb-tick{left:0 !important;right:0 !important}
-/* 唤回的导航是浮层：不挤内容，点空白或选中一项就收 */
-[data-shell="classic"].shell-peek .nb-index{display:flex;position:fixed;left:0;top:0;bottom:0;z-index:40;
-  width:var(--rail);background:var(--void);border-right:1px solid var(--line);box-shadow:0 0 40px rgba(0,0,0,.45)}
-
 .nb-index{border-right:1px solid var(--line-dim);display:flex;flex-direction:column;min-height:0;padding:14px 0 8px;overflow:auto}
 .nb-index h2{font:10px/1 var(--mono);letter-spacing:.18em;color:var(--dim2);margin:0 0 10px 16px;font-weight:400}
 .nb-day{display:grid;grid-template-columns:18px 1fr;gap:8px;padding:7px 14px;cursor:pointer;border-left:2px solid transparent}
@@ -318,11 +306,6 @@ details.nb-proc{max-height:none;overflow:visible}
 .md-table th,.md-table td{border:1px solid var(--line-dim);padding:6px 9px;text-align:left;vertical-align:top}
 .md-table th{color:var(--dim);font-weight:400;letter-spacing:.06em;background:var(--tint2)}
 .md-table tr:hover td{background:var(--tint1)}
-/* 聊天 / 工作：点一下切换，当前档亮着 */
-.nb-modechip{font:10px/1 var(--mono);letter-spacing:.08em;color:var(--dim);background:none;
-  border:1px solid var(--line-dim);padding:4px 8px;cursor:pointer;margin-right:8px}
-.nb-modechip:hover{color:var(--ink);border-color:var(--line)}
-.nb-modechip.on{color:var(--void);background:var(--ink);border-color:var(--ink)}
 /* 回到最新：滚上去了才出现，点一下回到底 */
 .nb-latest{position:fixed;right:74px;bottom:96px;z-index:6;font:10px/1 var(--mono);letter-spacing:.08em;
   color:var(--void);background:var(--ink);border:1px solid var(--ink);padding:7px 11px;cursor:pointer}
@@ -349,6 +332,9 @@ details.nb-proc{max-height:none;overflow:visible}
   padding:5px 9px;cursor:pointer;
   border-bottom:1px dashed var(--line);padding:0 0 3px;cursor:pointer;letter-spacing:.04em}
 .nb-more:hover{color:var(--ink);border-bottom-color:var(--ink)}
+.nb-timeline-more{display:block;margin:18px auto 8px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--surface,var(--void));color:var(--dim);font:600 11px/1.4 var(--sans);cursor:pointer}
+.nb-timeline-more:hover{color:var(--ink);border-color:var(--ink)}
+.nb-timeline-more:disabled{opacity:.5;cursor:default}
 .nb-ev{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .nb-ev span{font:10px/1 var(--mono);color:var(--dim);border:1px solid var(--line-dim);
   padding:5px 7px;background:var(--tint1)}
@@ -872,13 +858,14 @@ html[data-theme="night"] .nb-card{background:var(--tint1);border-color:var(--lin
 html[data-theme="night"] .nb-card .t{font-size:13px}
 html[data-theme="night"] .nb-card .s{font:10.5px/1.6 var(--sans);color:var(--dim2)}
 html[data-theme="night"] .nb-empty{font:12px/1.7 var(--sans);color:var(--dim2)}
-html[data-theme="night"] .nb-modechip{border-radius:999px;font:10px/1 var(--sans);letter-spacing:.02em;padding:5px 9px;margin-right:0;color:var(--dim)}
-html[data-theme="night"] .nb-modechip.auto{border-color:var(--line-dim)}
-html[data-theme="night"] .nb-modechip.on{background:var(--amber);border-color:var(--amber);color:#241d0d}
 html[data-theme="night"] .nb-opt{font:600 12px/1.45 var(--sans);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:8px 14px;box-shadow:none}
 html[data-theme="night"] .nb-opt:hover{background:var(--tint3);border-color:var(--ink)}
 html[data-theme="night"] .nb-opt.on{color:#102c25;background:var(--cyan);border-color:var(--cyan);font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;box-shadow:none}
 html[data-theme="night"] .nb-opt:focus-visible{outline:2px solid #18776c;outline-offset:2px}
+/* 夜色里 .nb-page / .nb-composer 把 --ink 改成了深色，通用 :hover 的
+   background:var(--ink) 于是变成黑底黑字。设置页按钮改用浅底高亮（2026-11-30）。 */
+html[data-theme="night"] .nb-btn:hover{background:var(--tint3);color:var(--ink);border-color:var(--ink)}
+html[data-theme="night"] .nb-btn.danger:hover{background:var(--danger);color:#fff4f2;border-color:var(--danger)}
 .nb-surface-tabs{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--line-dim);border-radius:12px;background:var(--tint1)}
 .nb-surface-tabs button{appearance:none;border:0;background:transparent;color:var(--dim);font:600 12px/1 var(--sans);padding:9px 15px;border-radius:9px;cursor:pointer;position:relative}
 .nb-surface-tabs button:hover{color:var(--ink);background:var(--tint2)}
@@ -948,6 +935,12 @@ html[data-theme="night"] .nb.companion-on .cp-bottom{padding-bottom:18px;gap:10p
 html[data-theme="night"] .nb.companion-on .cp-bubble{max-width:520px;max-height:31vh;background:rgba(8,18,30,.82);border-color:var(--cp-hair);backdrop-filter:blur(12px)}
 html[data-theme="night"] .nb.companion-on .cp-log{max-height:23vh}
 html[data-theme="night"] .nb.companion-on .cp-input{max-width:520px;background:rgba(8,18,30,.88);border-color:var(--cp-hair)}
+/* 纯字幕必须盖过上面两条夜色玻璃：夜色选择器 (0,4,2) 比 .sub-mode (0,4,0) 更具体，
+   不在这里显式覆盖，点了「字幕」还是一块黑底卡片（2026-11-30 用户实测）。 */
+html[data-theme="night"] .nb.companion-on.sub-mode .cp-bubble{background:none;border-color:transparent;
+  -webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;padding:10px 14px}
+html[data-theme="night"] .nb.companion-on.sub-mode .cp-input{background:rgba(8,18,30,.34);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 html[data-theme="night"] .nb.companion-on .cp-ctrl{left:18px;top:62px}
 @media(max-width:1180px){
   html[data-theme="night"] .nb.companion-on .nb-index{left:-72px;width:72px;padding-inline:7px}
@@ -960,7 +953,6 @@ html[data-theme="night"] .nb.companion-on .cp-ctrl{left:18px;top:62px}
   html[data-theme="night"] .nb-navtoggle{display:inline-flex;margin-right:0;flex:0 0 26px}
   html[data-theme="night"] .nb-surface-tabs{gap:2px;padding:2px;border-radius:10px}
   html[data-theme="night"] .nb-surface-tabs button{padding:8px 9px;font-size:11px}
-  html[data-theme="night"] .nb-modechip{padding:5px 7px;font-size:9px}
   html[data-theme="night"] .nb-inspector-toggle{padding:7px 8px;font-size:10px}
   html[data-theme="night"] .nb-main{grid-template-columns:minmax(0,1fr)}
   html[data-theme="night"] .nb-index{position:fixed;left:0;top:64px;bottom:0;z-index:45;display:flex;width:min(280px,86vw);padding:18px 12px 12px;transform:translateX(-100%);transition:transform .2s cubic-bezier(.2,.8,.2,1);box-shadow:18px 0 50px rgba(0,0,0,.35)}
@@ -989,7 +981,6 @@ html[data-theme="night"] .nb.companion-on .cp-ctrl{left:18px;top:62px}
   html[data-theme="night"] .nb.companion-on .cp-bubble,html[data-theme="night"] .nb.companion-on .cp-input{width:100%;max-width:none}
   html[data-theme="night"] .nb.companion-on .cp-input textarea{font-size:16px}
   html[data-theme="night"] .nb.companion-on .nb-tabs{width:min(340px,92vw)}
-  [data-shell="classic"] .nb-inspector-toggle{display:none}
 }
 </style></head>
 <body>
@@ -1007,7 +998,6 @@ html[data-theme="night"] .nb.companion-on .cp-ctrl{left:18px;top:62px}
       <button type="button" id="nb-surface-work" data-surface="work" role="tab" aria-controls="nb-work-surface" aria-selected="false" tabindex="-1">工作</button>
       <button type="button" id="nb-companion-toggle" data-surface="companion" role="tab" aria-controls="nb-companion" aria-selected="false" tabindex="-1" title="陪伴形象 ⇄ 文字记录本">陪伴</button>
     </div>
-    <button class="nb-modechip auto" id="nb-modechip" title="按每句话自己判断该用哪一档；点一下可以手动固定">自动 · 聊天</button>
     <span id="nb-usd">今天 $0.000</span><span id="nb-model">—</span>
     <button class="nb-inspector-toggle" id="nb-inspector-toggle" aria-expanded="false" aria-controls="nb-tabs">观察窗</button>
     <span id="nb-crumb" class="nb-crumb">记录本</span>
@@ -1027,7 +1017,6 @@ html[data-theme="night"] .nb.companion-on .cp-ctrl{left:18px;top:62px}
       </section>
       <h2>记录</h2>
       <div id="nb-days" role="list" aria-label="按天"></div>
-      <div class="nb-go" data-v="chat" role="button" tabindex="0">对话</div>
       <h2>工作</h2>
       <div class="nb-go" data-v="home" role="button" tabindex="0">工作台</div>
       <div class="nb-go" data-v="task" role="button" tabindex="0">任务<span class="n" id="nb-ntask">…</span></div>

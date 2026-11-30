@@ -115,6 +115,7 @@ export function setMeta(db: DatabaseSync, key: string, value: string): void {
 
 /** 多步写入的唯一事务入口：拿写锁，失败整体回滚。 */
 export function transaction<T>(db: DatabaseSync, fn: () => T): T {
+  if (db.isTransaction) return fn();
   db.exec("BEGIN IMMEDIATE");
   try {
     const out = fn();

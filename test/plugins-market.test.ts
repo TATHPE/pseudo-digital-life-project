@@ -63,6 +63,14 @@ test("市场：schema 版本、上游错误与过大响应都如实报错，不�
   await assert.rejects(fetchMarket("https://example.test/http.json", {
     fetch: fake({}, 500),
   }), /E_MARKET_HTTP/);
+  let redirectMode: string | undefined;
+  await assert.rejects(fetchMarket("https://example.test/redirect.json", {
+    fetch: async (_url, _signal, init) => {
+      redirectMode = init?.redirect;
+      return { ok: false, status: 302, headers: { get: () => "http://127.0.0.1/private" }, text: async () => "" };
+    },
+  }), /E_MARKET_HTTP/);
+  assert.equal(redirectMode, "manual", "市场源不能自动跟随重定向");
   await assert.rejects(fetchMarket("https://example.test/big.json", {
     fetch: async () => ({ ok: true, status: 200, headers: { get: () => String(99 * 1024 * 1024) }, text: async () => "{}" }),
   }), /E_MARKET_TOO_BIG/);

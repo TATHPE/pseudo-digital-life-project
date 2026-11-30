@@ -19,6 +19,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { remember, patchMemoryMeta } from "./store.ts";
 import { linkIfNew, WHY_MAX } from "./links.ts";
 import { filterOutbound, type OutboundMode } from "./outbound.ts";
+import { transaction } from "./db.ts";
 
 export interface Interpretation {
   id: number;
@@ -58,7 +59,7 @@ export function listInterpretations(db: DatabaseSync, limit = 5): Interpretation
  *   ② 文本不能和证据原文几乎一样（那是复述，不是解释）：bigram 相似度 < 0.9
  *   ③ 同一 subject 已有 active 解释 → 新的取代旧的（旧条 archived + supersedes 边）
  */
-export function writeInterpretation(
+function writeInterpretationInner(
   db: DatabaseSync,
   input: { text: string; subject?: string; basis: number[]; confidence?: number; scoredBy?: string },
   now = new Date(),
@@ -119,6 +120,15 @@ export function writeInterpretation(
 
   void input.confidence;
   return { ok: true, id, replaced };
+}
+
+/** 解释、证据边、旧解释归档与取代边必须一起提交。 */
+export function writeInterpretation(
+  db: DatabaseSync,
+  input: { text: string; subject?: string; basis: number[]; confidence?: number; scoredBy?: string },
+  now = new Date(),
+): { ok: true; id: number; replaced: number | null } | { ok: false; code: string; why: string } {
+  return transaction(db, () => writeInterpretationInner(db, input, now));
 }
 
 /** 给简报：最近 2 条解释，附证据 id（cite 可查）。云端只收 shareable/trusted。 */

@@ -64,7 +64,10 @@ function sha256Of(p: string): string {
 function defaultArtifacts(): string[] {
   const dir = join(ROOT, "desktop", "src-tauri", "target", "release", "bundle", "nsis");
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((n) => /\.exe$/i.test(n)).map((n) => join(dir, n));
+  const v = checkVersionConsistency(ROOT);
+  if (!v.ok) return [];
+  const suffix = `_${v.version}_x64-setup.exe`;
+  return readdirSync(dir).filter((n) => n.endsWith(suffix)).map((n) => join(dir, n));
 }
 
 function manifest(paths: string[]): number {

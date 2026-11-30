@@ -8,8 +8,8 @@
 
 | 项 | 数量 |
 |---|---|
-| 源文件（src/**/*.ts） | 146 |
-| 错误码 E_* | 288 |
+| 源文件（src/**/*.ts） | 147 |
+| 错误码 E_* | 292 |
 | verbs | 33 |
 | CLI 子命令 | 44 |
 
@@ -23,6 +23,7 @@
 | `E_AGENDA_FULL` | `src/agenda.ts` |
 | `E_AGENDA_NO_SOURCE` | `src/agenda.ts` |
 | `E_ALREADY` | `src/conflicts.ts` `src/profile.ts` |
+| `E_BACKUP_CHECK` | `src/datadir.ts` |
 | `E_BACKUP_FAILED` | `src/web/routes/config.ts` |
 | `E_BAD_ACTION` | `src/web/routes/config.ts` `src/web/routes/control.ts` `src/web/routes/setup.ts` |
 | `E_BAD_ARG` | `src/plugins.ts` |
@@ -69,10 +70,10 @@
 | `E_CALL` | `src/toolsmoke.ts` |
 | `E_CONFIG` | `src/cli/night.ts` `src/transport.ts` `src/web/server.ts` |
 | `E_CONFIG_CORRUPT` | `src/startupcheck.ts` |
+| `E_CONTENT_TYPE` | `src/web/server.ts` |
 | `E_CONTROL_CHAR` | `src/persona.ts` |
 | `E_CONVERT` | `src/ingest.ts` |
 | `E_COOLDOWN` | `src/transport.ts` |
-| `E_COPY_SHORT` | `src/datadir.ts` |
 | `E_CORE_PROTECTED` | `src/cli/redteam.ts` `src/verbs.ts` |
 | `E_CSRF` | `src/web/server.ts` |
 | `E_DECAY_PARAM` | `src/startupcheck.ts` |
@@ -207,6 +208,7 @@
 | `E_PENDING_EXPIRED` | `src/web/routes/control.ts` |
 | `E_PENDING_ID` | `src/confirm.ts` |
 | `E_PENDING_NOT_FOUND` | `src/confirm.ts` `src/web/routes/control.ts` |
+| `E_PERCEIVE_INCOMPLETE` | `src/perception.ts` |
 | `E_PERCEIVE_PARSE` | `src/perception.ts` |
 | `E_PERSONA_FILE` | `src/persona.ts` |
 | `E_PERSONA_TOO_BIG` | `src/persona.ts` |
@@ -245,6 +247,7 @@
 | `E_SKILL_READ` | `src/skills.ts` |
 | `E_SMOKE` | `src/selfupdate.ts` |
 | `E_SPLASH` | `src/web/server.ts` |
+| `E_STALE` | `src/conflicts.ts` |
 | `E_STANDING_BECAUSE` | `src/standing.ts` |
 | `E_STANDING_ID` | `src/standing.ts` |
 | `E_STANDING_NOT_FOUND` | `src/cli/jingjing.ts` `src/web/routes/control.ts` |
@@ -272,6 +275,7 @@
 | `E_TOO_BIG` | `src/ingest.ts` `src/pal.ts` `src/plugins.ts` `src/project.ts` `src/selfupdate.ts` `src/verbs.ts` `src/web/server.ts` |
 | `E_TOO_MANY` | `src/pal.ts` |
 | `E_TOOL` | `src/mcp.ts` `src/tools.ts` |
+| `E_TOOL_DENIED` | `src/agent.ts` |
 | `E_TOOL_FAILED` | `src/agent.ts` |
 | `E_TTS_EMPTY` | `src/tts.ts` |
 | `E_TTS_HTTP_` | `src/tts.ts` |
@@ -396,6 +400,7 @@
 | `src/eval.ts` | 评估（19 §0.1 W-B / 01 §13）：唯一能证明"它变好了"的东西。 |
 | `src/execute.ts` | 执行入口（04 §4）：**策略 → 执行 → 审计**，一个都不能少。 |
 | `src/explicit.ts` | 当场记住（2026-11-04）：用户**明说**要记的事，不经过模型，直接落库。 |
+| `src/filelock.ts` | import { closeSync, openSync, statSync, unlinkSync, writeFileSync } fr |
 | `src/fillvec.ts` | 补向量：只补**缺的**，不重建全部（2026-11-03）。 |
 | `src/firstrun.ts` | 试运行 + 第一句话（H-4 第 ⑦⑧ 步）。 |
 | `src/fsx.ts` | 原子写 + fsync（18 §1.2） |

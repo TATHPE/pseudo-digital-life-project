@@ -35,6 +35,8 @@ export interface Hit {
   kind?: string;
   /** 写下时间（P10 要显示「多久以前」，权重不能代替它） */
   createdAt?: string;
+  /** 侵蚀阶段：简报必须渲染模糊版，不能拿原文冒充清晰记忆。 */
+  eraseStage?: number;
   bm25Rank?: number; cosRank?: number; cosine?: number;
 }
 
@@ -177,7 +179,7 @@ export async function search(
     // 现在：到期只是**降权**（0.75），不是消失。她可以记得"我给你妈买过蛋糕，那是 10 月的事"，
     // 只是不再把它当待办反复提（那是 P6/openContracts 的活，那边仍然严格按时间排除）。
     const got = db.prepare(
-      `SELECT id,text,stage,weight,sensitivity,text_bigram,
+      `SELECT id,text,stage,weight,sensitivity,text_bigram,erase_stage,
          (valid_to IS NOT NULL AND julianday(valid_to) <= julianday(?)) AS expired
        FROM memories WHERE status='active' AND id IN (SELECT value FROM json_each(?))`,
     ).all(new Date().toISOString(), JSON.stringify(ids)) as Array<{ id: number; text: string; stage: Stage; weight: number; sensitivity?: string; text_bigram?: string; erase_stage?: number; expired: number }>;
@@ -411,13 +413,13 @@ export function expandByLinks(
 
   const ids = ordered.map(([id]) => id);
   const rows = db.prepare(
-    `SELECT id, text, kind, stage, weight, sensitivity, quote, layer, taint, created_at
+    `SELECT id, text, kind, stage, weight, sensitivity, quote, layer, taint, created_at, erase_stage
        FROM memories
       WHERE id IN (SELECT value FROM json_each(?))
         AND status='active' AND stage IN ('active','fading')`,
   ).all(JSON.stringify(ids)) as Array<{
     id: number; text: string; kind: string; stage: Stage; weight: number;
-    sensitivity?: string; quote?: string | null; layer: string; taint: string; created_at?: string;
+    sensitivity?: string; quote?: string | null; layer: string; taint: string; created_at?: string; erase_stage?: number;
   }>;
   const byId = new Map(rows.map((r) => [r.id, r]));
   const hops = firstHops(g, seeds);
@@ -434,6 +436,7 @@ export function expandByLinks(
       ...(r.sensitivity ? { sensitivity: r.sensitivity as "local_only" | "shareable" } : {}),
       ...(r.quote ? { quote: r.quote } : {}),
       ...(r.created_at ? { createdAt: r.created_at } : {}),
+      ...(r.erase_stage ? { eraseStage: Number(r.erase_stage) } : {}),
       kind: r.kind,
       layer: r.layer === "contract" ? "contract" : "narrative",
       taint: (r.taint === "external" ? "external" : "trusted") as "trusted" | "external",

@@ -150,6 +150,9 @@ export function reviewQueue(db: DatabaseSync, now: Date, limit = REVIEW_PER_DAY)
        JOIN memories a ON a.id = l.src_id
        JOIN memories b ON b.id = l.dst_id
        WHERE (l.valid_to IS NULL OR julianday(l.valid_to) > julianday(?))
+         AND a.status='active' AND b.status='active'
+         AND a.valid_to IS NULL AND b.valid_to IS NULL
+         AND a.superseded_by IS NULL AND b.superseded_by IS NULL
          -- supersedes 是规则自己建的（同一件事的新旧版本），不是需要人判的关系，
          -- 混进抽检只会稀释注意力：真正该看的是“它推出来的那些 like/可能相关”
          AND l.rel <> 'supersedes'

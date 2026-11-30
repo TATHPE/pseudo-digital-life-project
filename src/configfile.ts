@@ -16,6 +16,12 @@ export const DEFAULT_THEME = "night";
 export function normalizeTheme(theme: unknown): string {
   return typeof theme === "string" && UI_THEMES.includes(theme) ? theme : DEFAULT_THEME;
 }
+/** 只保留三栏记录本；旧 classic 配置读取时回退 notebook。 */
+export const UI_SHELLS: readonly string[] = ["notebook"];
+export const DEFAULT_SHELL = "notebook";
+export function normalizeShell(shell: unknown): string {
+  return typeof shell === "string" && UI_SHELLS.includes(shell) ? shell : DEFAULT_SHELL;
+}
 
 /** 设置页的自定义布局：一组里放哪些节、按什么顺序。用户自己写，代码不预设内容。 */
 export interface CfgGroup {
@@ -78,7 +84,7 @@ export interface FileConfig {
     splash?: string;
     /** 主题：只维护 night（夜生花园）；旧四档配置值读取时自动回退 night，清单见 UI_THEMES */
     theme?: string;
-    /** 外壳：notebook（三栏记录本，**默认**，2026-11-17 改回）/ classic（单栏专注） */
+    /** 外壳：只保留 notebook（三栏记录本）；旧 classic 配置值读取时自动回退 notebook */
     shell?: string;
     /**
      * 主动开口（心跳）是否随面板启动（2026-11-15 用户决策 2：启动参数级开关做成界面开关）。

@@ -120,12 +120,6 @@ components:
     rounded: "{rounded.sm}"
     padding: "9px 15px"
     typography: "{typography.label}"
-  mode-chip:
-    backgroundColor: "{colors.secondary}"
-    textColor: "#241d0d"
-    rounded: "{rounded.pill}"
-    padding: "5px 9px"
-    typography: "{typography.data}"
   card-message:
     backgroundColor: "{colors.bubble}"
     textColor: "{colors.ink}"
@@ -262,7 +256,7 @@ PDLP 的外壳是一座夜间温室：外壳安静、深色、低反射，阅读
 
 ### Surface Tabs
 
-聊天 / 工作 / 陪伴是 `tablist` 中的三个硬表面，支持左右方向键、Home 与 End；未选中项退出 Tab 顺序。选中态用青色明确当前表面，自动 / 聊天 / 工作策略 badge 独立存在，不伪装成第四个表面。
+聊天 / 工作 / 陪伴是 `tablist` 中的三个硬表面，支持左右方向键、Home 与 End；未选中项退出 Tab 顺序。聊天 / 工作 tab 同时切换表面与回答策略，是唯一切换入口；陪伴只换表面。选中态用青色与下划线明确当前表面，不再显示重复的策略徽标。
 
 ### Cards / Containers
 
