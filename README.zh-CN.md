@@ -75,7 +75,7 @@
 ### 装安装包（Windows x64）
 
 从 [v0.1.0 Release](https://github.com/TATHPE/pseudo-digital-life-project/releases/tag/v0.1.0) 下载
-`Pseudo Digital Life Project_0.1.0_x64-setup.exe`。包内已带 Node 24 与源码，不用另外装运行时。安装前先校验：
+`Pseudo.Digital.Life.Project_0.1.0_x64-setup.exe`。包内已带 Node 24 与源码，不用另外装运行时。安装前先校验：
 
 ```bash
 npm run release:verify            # 用 release.json 里的 SHA-256 与字节数核对本地安装包

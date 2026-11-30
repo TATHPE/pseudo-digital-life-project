@@ -4,7 +4,7 @@
 > 11-17 晚因待真机测试撤下安装包，期间代码继续前进（11-24 陪伴三表面 / Night Garden、11-28 安全加固、
 > 11-30 字幕切换与按钮悬浮修复）；owner 决定以同一版本号 0.1.0 重新构建并发布，`v0.1.0` tag 指向本次构建。
 
-**产物**：`Pseudo Digital Life Project_0.1.0_x64-setup.exe`（NSIS，Windows x64，内置 Node 24 与源码，零外部运行时依赖安装）。
+**产物**：`Pseudo.Digital.Life.Project_0.1.0_x64-setup.exe`（NSIS，Windows x64，内置 Node 24 与源码，零外部运行时依赖安装）。
 34,553,044 字节（2026-11-30 13:06 UTC 构建）。
 SHA-256：`47529a7047e64f6ac3e554935cbd5c7754f6dfd1f36c505c7d7c6c0c33accd5e`
 
@@ -52,7 +52,7 @@ SHA-256：`47529a7047e64f6ac3e554935cbd5c7754f6dfd1f36c505c7d7c6c0c33accd5e`
 ## 0.1.0（2026-11-10 第四次重建）
 
 同一版本号的第四次构建：把 11-10 的三项技术债收口打进桌面端，**请用这个包**。
-产物 `Pseudo Digital Life Project_0.1.0_x64-setup.exe`（32.64 MiB，2026-11-10 17:04 构建，34,225,829 字节）。
+产物 `Pseudo.Digital.Life.Project_0.1.0_x64-setup.exe`（32.64 MiB，2026-11-10 17:04 构建，34,225,829 字节）。
 
 > **注意**：这是 0.1.0 系列的最后一次构建。**最新版已升 0.1.1**（2026-11-10 发布），见 [`release-notes-v0.1.1.md`](release-notes-v0.1.1.md)。
 
@@ -74,7 +74,7 @@ SHA-256：`47529a7047e64f6ac3e554935cbd5c7754f6dfd1f36c505c7d7c6c0c33accd5e`
 ## 0.1.0（2026-11-09 第三次重建）
 
 同一版本号的第三次构建：代码比 11-07 那一版新两天，**请用这个包**。
-产物 `Pseudo Digital Life Project_0.1.0_x64-setup.exe`（32.6 MB，2026-11-09 20:09 构建）。
+产物 `Pseudo.Digital.Life.Project_0.1.0_x64-setup.exe`（32.6 MB，2026-11-09 20:09 构建）。
 
 ### 这一版比 11-07 多了什么
 

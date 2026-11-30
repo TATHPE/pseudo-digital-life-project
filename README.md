@@ -67,7 +67,7 @@ Only **Night Garden** is maintained. Legacy ledger / hermes / daylight / carbon 
 
 ### Installer (Windows x64)
 
-Download `Pseudo Digital Life Project_0.1.0_x64-setup.exe` from the
+Download `Pseudo.Digital.Life.Project_0.1.0_x64-setup.exe` from the
 [v0.1.0 Release](https://github.com/TATHPE/pseudo-digital-life-project/releases/tag/v0.1.0). It bundles Node 24 and the
 source, so no separate runtime install is needed. Verify before installing:
 
